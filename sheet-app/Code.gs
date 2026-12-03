@@ -634,7 +634,7 @@ if (typeof module !== 'undefined') {
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03b';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-03c';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Cannot apply', PIPELINE: 'Pipeline', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -719,6 +719,8 @@ function onOpen() {
     .addItem('Connect GitHub for instant applying', 'connectGitHub')
     .addItem('Show applier connection details', 'showApplierDetails')
     .addItem('Check auto-apply status', 'checkApplierStatus')
+    .addItem('System check (what is working, what to fix)', 'systemCheck')
+    .addItem('Refresh the Dashboard', 'dashboard_')
     .addItem('Retry applications that stopped on a question', 'retryStopped')
     .addSeparator()
     .addItem('Switch OFF this copy (after moving to another account)', 'switchOffHere')
@@ -1627,6 +1629,7 @@ function findJobs() {
   if (!skipped) props.setProperty('FIND_OFFSET', '0');
   else errors.push(skipped + ' source(s) left for the next run (time limit)');
   sortJobsByFit_();
+  try { dashboard_(); } catch (e) { log_('DASHBOARD_FAILED', e.message); }
   // the counts first (the Log cell is cut at 1,000 characters), then the details
   log_('FIND_JOBS', 'NEW LISTED: ' + added + ' | matches ' + matched + ' (already in Jobs ' + already +
     (autoOnly ? ', not automatically appliable ' + notAuto : '') + ') | not open to Nigeria ' + elsewhere + ' | older than ' + maxAge +
@@ -2472,6 +2475,137 @@ function esc_(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').repl
  * End-of-day email (Profile → summary_email, or your email): what was applied to today, and every job it could NOT apply
  * to, with the job/application link, the prepared resume and cover letter, screenshots and the reason.
  */
+/** The newest Log row of an event: [time, event, details], or null. */
+function lastLogOf_(event, rows) {
+  if (!rows) {
+    var sh = SpreadsheetApp.getActive().getSheetByName(TAB.LOG), n = sh.getLastRow();
+    if (n < 2) return null;
+    rows = sh.getRange(Math.max(2, n - 1500), 1, Math.min(1500, n - 1), 3).getValues();
+  }
+  for (var i = rows.length - 1; i >= 0; i--) if (rows[i][1] === event) return rows[i];
+  return null;
+}
+
+/**
+ * Menu: what is working and what to fix, in plain words (also written to the Log as SYSTEM_CHECK).
+ */
+function systemCheck() {
+  var props = PropertiesService.getScriptProperties(), out = [], fix = [], now = Date.now(), s = settings_();
+  var sh = SpreadsheetApp.getActive().getSheetByName(TAB.LOG), n = sh.getLastRow();
+  var rows = n > 1 ? sh.getRange(Math.max(2, n - 1500), 1, Math.min(1500, n - 1), 3).getValues() : [];
+  var ago = function (r) { return r ? Math.round((now - new Date(r[0]).getTime()) / 3600e3) + ' h ago' : 'never'; };
+  out.push('Code version ' + CODE_VERSION + '; web app ' + (props.getProperty('WEBAPP_VERSION') || 'not contacted yet'));
+  if (props.getProperty('WEBAPP_VERSION') && props.getProperty('WEBAPP_VERSION') !== CODE_VERSION)
+    fix.push('The web app runs an older version: Deploy → Manage deployments → Edit → New version → Deploy.');
+  out.push('Schedules: ' + (props.getProperty('TRIGGERS_VERSION') === TRIGGERS_VERSION ? 'current (search every 4 h, prepare every 15 min)' :
+    'older: they update at the next preparing run'));
+  out.push('Targets: ' + s.limit + ' a day sent automatically + ' + s.manual + ' prepared for you; jobs up to ' + s.maxAge +
+    ' h old; minimum fit ' + s.minFit + '%; auto-only ' + (s.autoOnly ? 'ON' : 'OFF'));
+  var p = null;
+  try { p = profile_(); out.push('Target titles: ' + p.titles.length); } catch (e) { fix.push(e.message); }
+  if (p && !p.titles.length) fix.push('Profile → target_titles is empty: no job can match.');
+  var ex = exhausted_();
+  out.push('Gemini: ' + (props.getProperty('GEMINI_ALL_USED') === today_() ? 'free allowance USED UP today' :
+    ex.length ? 'some models used up today (' + ex.join(', ') + '), others available' : 'available'));
+  if (props.getProperty('GEMINI_ALL_USED') === today_()) fix.push('Gemini is used up for today: preparing resumes after 8-9 am Lagos time. A second free key or billing removes this.');
+  var last = Number(props.getProperty('LAST_APPLIER_POLL') || 0);
+  out.push('Applier on GitHub: last contact ' + (last ? Math.round((now - last) / 60e3) + ' min ago' : 'never') +
+    '; instant start ' + (props.getProperty('GITHUB_TOKEN') ? 'connected' : 'NOT connected'));
+  if (!props.getProperty('GITHUB_TOKEN')) fix.push('Connect GitHub for instant applying (menu) so applications go out within minutes.');
+  var fj = lastLogOf_('FIND_JOBS', rows), pr = lastLogOf_('PREPARED', rows), pp = lastLogOf_('PREPARE', rows);
+  out.push('Last search: ' + ago(fj) + (fj ? ' (' + String(fj[2]).split('||')[0].slice(0, 200) + ')' : ''));
+  out.push('Last package prepared: ' + ago(pr) + (pp ? '; last prepare run: ' + String(pp[2]).slice(0, 160) : ''));
+  if (!fj || now - new Date(fj[0]).getTime() > 6 * 3600e3) fix.push('No search in 6 hours: run "Find jobs now" and see Extensions → Apps Script → Executions for errors.');
+  var apps = table_(TAB.APPS), jobs = table_(TAB.JOBS);
+  var cnt = function (st) { return apps.rows.filter(function (r) { return r[apps.col['Status']] === st; }).length; };
+  var waiting = jobs.rows.filter(function (r) { return r[jobs.col['Status']] === 'NEW'; }).length;
+  out.push('Jobs waiting: ' + waiting + '; sent so far: ' + cnt('SUBMITTED') + '; need you: ' + (cnt('NEEDS YOU') + cnt('APPLY YOURSELF')) +
+    '; uncertain: ' + cnt('UNCERTAIN'));
+  if (waiting && (!pr || now - new Date(pr[0]).getTime() > 6 * 3600e3)) fix.push(waiting + ' jobs wait but nothing was prepared in 6 hours: see the Gemini line and PREPARE_FAILED in the Log.');
+  if (pendingQuestions_()) fix.push(pendingQuestions_() + ' question(s) wait for your answer in the Answers tab.');
+  var fail = lastLogOf_('PREPARE_FAILED', rows);
+  if (fail && now - new Date(fail[0]).getTime() < 24 * 3600e3) out.push('Last error: ' + ago(fail) + ': ' + String(fail[2]).slice(0, 200));
+  log_('SYSTEM_CHECK', out.join(' | ') + (fix.length ? ' || TO FIX: ' + fix.join(' | ') : ''));
+  try {
+    SpreadsheetApp.getUi().alert('System check (version ' + CODE_VERSION + ')\n\n' + out.join('\n') + '\n\n' +
+      (fix.length ? 'TO FIX:\n- ' + fix.join('\n- ') : 'Nothing to fix.'));
+  } catch (e) { /* run from a schedule: the Log has it */ }
+  return { lines: out, fixes: fix };
+}
+
+/** Dashboard tab: today, last 7 days, replies, and what works (by job site and by role). Refreshed after every search. */
+function dashboard_() {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('Dashboard') || ss.insertSheet('Dashboard');
+  var apps = table_(TAB.APPS), jobs = table_(TAB.JOBS), now = new Date(), s = settings_();
+  var g = function (r, k) { return apps.col[k] === undefined ? '' : r[apps.col[k]]; };
+  var within = function (t, days) { return t && now.getTime() - new Date(t).getTime() < days * 86400e3; };
+  var sentOn = function (r) { return g(r, 'Status') === 'SUBMITTED' ? g(r, 'Applied on') || g(r, 'Updated') : ''; };
+  var count = function (fn) { return apps.rows.filter(fn).length; };
+  var mine = function (r) { return g(r, 'Decision') === 'APPLIED MYSELF'; };
+  var resp = function (r, x) { return String(g(r, 'Response') || '') === x; };
+  var jobOf = {};
+  jobs.rows.forEach(function (r) { jobOf[r[jobs.col['Job ID']]] = r; });
+  var jv = function (r, k) { var j = jobOf[g(r, 'Job ID')]; return j && jobs.col[k] !== undefined ? j[jobs.col[k]] : ''; };
+  var sent = count(function (r) { return g(r, 'Status') === 'SUBMITTED'; });
+  var interviews = count(function (r) { return /INTERVIEW|ASSESSMENT|OFFER|HIRED/.test(String(g(r, 'Response'))); });
+  var t = [['Updated', now], ['', ''], ['TODAY', ''],
+    ['Jobs listed', jobs.rows.filter(function (r) { return within(r[jobs.col['Found']], 1); }).length],
+    ['Packages prepared', preparedToday_()],
+    ['SENT automatically', count(function (r) { var d = sentOn(r); return d && within(d, 1) && !mine(r); })],
+    ['Sent by you', count(function (r) { var d = sentOn(r); return d && within(d, 1) && mine(r); })],
+    ['Daily targets', s.limit + ' automatic + ' + s.manual + ' by you'],
+    ['Waiting for you (Cannot apply tab)', count(function (r) { return /NEEDS YOU|APPLY YOURSELF|NOT SENT|UNCERTAIN|NEEDS YOUR CHECK/.test(g(r, 'Status')); })],
+    ['', ''], ['LAST 7 DAYS', ''],
+    ['Jobs listed', jobs.rows.filter(function (r) { return within(r[jobs.col['Found']], 7); }).length],
+    ['SENT (confirmed)', count(function (r) { return within(sentOn(r), 7); })],
+    ['  automatically', count(function (r) { return within(sentOn(r), 7) && !mine(r); })],
+    ['  by you', count(function (r) { return within(sentOn(r), 7) && mine(r); })],
+    ['', ''], ['ALL TIME', ''], ['Sent', sent],
+    ['Acknowledged by employer', count(function (r) { return resp(r, 'RECEIVED'); })],
+    ['Interview / assessment', count(function (r) { return resp(r, 'INTERVIEW') || resp(r, 'ASSESSMENT'); })],
+    ['Offers', count(function (r) { return resp(r, 'OFFER'); })], ['Hired', count(function (r) { return resp(r, 'HIRED'); })],
+    ['Rejected', count(function (r) { return resp(r, 'REJECTED'); })],
+    ['Reply rate (interview or better)', sent ? Math.round(100 * interviews / sent) + '%' : ''],
+    ['Follow-ups due (sent 7+ days ago, no reply)', followUps_().length]
+  ].map(function (r) { return [r[0], r[1], '', '', '']; });
+  var by = function (title, keyOf) {
+    var groups = {};
+    apps.rows.forEach(function (r) { var k = String(keyOf(r) || 'other'); (groups[k] = groups[k] || []).push(r); });
+    t.push(['', '', '', '', '']);
+    t.push([title, 'prepared', 'sent', 'interview+', 'reply rate']);
+    Object.keys(groups).map(function (k) {
+      var rs = groups[k], snt = rs.filter(function (r) { return g(r, 'Status') === 'SUBMITTED'; }).length;
+      var iv = rs.filter(function (r) { return /INTERVIEW|ASSESSMENT|OFFER|HIRED/.test(String(g(r, 'Response'))); }).length;
+      return [k, rs.length, snt, iv, snt ? Math.round(100 * iv / snt) + '%' : ''];
+    }).sort(function (a, b) { return b[2] - a[2] || b[1] - a[1]; }).slice(0, 12).forEach(function (r) { t.push(r); });
+  };
+  by('WHAT WORKS: by job site', function (r) { return jv(r, 'ATS'); });
+  by('by target role', function (r) { return String(jv(r, 'Title match')).replace(/^\w+: /, ''); });
+  sh.clearContents();
+  sh.getRange(1, 1).setValue('Job Board dashboard').setFontWeight('bold');
+  sh.getRange(2, 1, t.length, 5).setValues(t);
+}
+
+/** Applications sent 7 to 21 days ago with no reply yet: a short follow-up email often gets a response. */
+function followUps_() {
+  var apps = table_(TAB.APPS), now = Date.now();
+  return apps.rows.filter(function (r) {
+    var sentAt = r[apps.col['Applied on']] || (r[apps.col['Status']] === 'SUBMITTED' ? r[apps.col['Updated']] : '');
+    var age = sentAt ? (now - new Date(sentAt).getTime()) / 86400e3 : -1;
+    return r[apps.col['Status']] === 'SUBMITTED' && !r[apps.col['Response']] && age >= 7 && age <= 21;
+  });
+}
+
+function followUpsHtml_() {
+  var apps = table_(TAB.APPS), list = followUps_();
+  if (!list.length) return '';
+  return '<h3>Follow-ups due (' + list.length + ')</h3><p>Sent a week or more ago with no reply. A two-line follow-up to the ' +
+    'recruiter or the application email often gets a response.</p><ol>' + list.slice(0, 15).map(function (r) {
+      return '<li><b>' + esc_(r[apps.col['Employer']]) + ' — ' + esc_(r[apps.col['Title']]) + '</b> (sent ' +
+        Utilities.formatDate(new Date(r[apps.col['Applied on']] || r[apps.col['Updated']]), Session.getScriptTimeZone(), 'd MMM') + ')</li>';
+    }).join('') + '</ol>';
+}
+
 function dailySummary() {
   var p = profile_();
   var to = String(p.summary_email || p.email || '').split(/[,;\s]+/).filter(function (e) { return /@/.test(e); });
@@ -2515,6 +2649,7 @@ function dailySummary() {
     'prepared resume and cover letter PDFs, and copy the ready answers. Then set Decision to <b>APPLIED MYSELF</b> in the Sheet ' +
     '(or REJECT to drop it).<br><small>Standard answers: ' + esc_(quick) + '</small></p><ol>' + (todo.join('') || '<li>none</li>') + '</ol>' +
     '<h3>Applied today (' + applied.length + ')</h3><ol>' + (applied.join('') || '<li>none</li>') + '</ol>' +
+    followUpsHtml_() +
     '<p>' + link(SpreadsheetApp.getActive().getUrl(), 'Open the Sheet') + ' for the full History of each application.</p>';
   MailApp.sendEmail({ to: to.join(','), subject: 'Job Board: ' + applied.length + ' applied today, ' + todo.length + ' need you',
     htmlBody: html, body: 'Applied today: ' + applied.length + '. Could not apply: ' + todo.length + '. Open the Sheet: ' +
