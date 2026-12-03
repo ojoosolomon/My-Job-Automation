@@ -1,7 +1,7 @@
 // "Applied before" tab: jobs and employers applied to from an earlier copy are never applied to again.
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
-const rows = [['Employer', 'Job URL', 'Applied on'], ['Clover Health', 'https://jobs/clover-1', '2026-10-27'], ['Oscar Health', '', '']];
+const rows = [['Employer', 'Job URL', 'Applied on'], ['Clover Health', 'https://jobs/clover-1', new Date(Date.now() - 5 * 86400e3).toISOString().slice(0, 10)], ['Oscar Health', '', '']];
 const before = { getLastRow: () => rows.length, getRange: (r, c, nr, nc) => ({ getValues: () => rows.slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc)) }) };
 const APP = ['App ID', 'Employer', 'Status', 'Decision time'];
 const apps = { getDataRange: () => ({ getValues: () => [APP] }) };

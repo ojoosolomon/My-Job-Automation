@@ -440,26 +440,70 @@ function verifyAnswers(items, questions, sourceText) {
   var src = plain_(sourceText), nums = {}, out = {};
   numbersIn(sourceText).forEach(function (n) { nums[n] = true; });
   (items || []).forEach(function (it) {
-    var q = (questions || []).filter(function (x) { return x.question === it.question; })[0];
+    // the AI sometimes returns the question with its "*" or "?" dropped or reworded slightly: match on the plain words
+    var q = (questions || []).filter(function (x) { return x.question === it.question; })[0] ||
+      (questions || []).filter(function (x) { return plain_(x.question) === plain_(it.question); })[0] ||
+      ((questions || []).length === 1 && (items || []).length === 1 ? questions[0] : null);
     var ans = String(it.answer == null ? '' : it.answer).trim();
     if (!q || !ans || it.kind === 'preference') return;
     var opts = q.options || [], saidNo = /^(no|none|never|not|0|zero)\b/.test(plain_(ans));
     if (opts.length) {
       var hit = opts.filter(function (o) { return plain_(o) === plain_(ans); })[0] ||
         opts.filter(function (o) { return plain_(o).indexOf(plain_(ans)) === 0 && plain_(ans).length >= 2; })[0];
-      if (!hit && /^(no|none|never|not|0|zero)\b/.test(plain_(ans))) {  // "No experience" against "None" / "I have not..." choices
+      if (!hit && saidNo) {  // "No experience" against "None" / "I have not..." choices
         var none = opts.filter(function (o) { return /\b(no|none|never|not|0|zero|beginner|limited|minimal|less than)\b/.test(plain_(o)) &&
           !/decline|prefer not/.test(plain_(o)); });
         hit = none.filter(function (o) { return /\b(none|no experience|never|0|zero)\b/.test(plain_(o)); })[0] || none[0];
       }
+      if (!hit && it.kind === 'not_applicable') {
+        hit = opts.filter(function (o) { return /n\/?a|not applicable|prefer not|decline|do not wish|don.t wish|choose not/i.test(o); })[0];
+      }
       if (!hit) return;
       ans = hit;
     }
+    // "N/A" / "Prefer not to say" for a question that does not apply (no middle name, a follow-up to a "no", a licence not
+    // held, self-identification kept private): an answer, never a claim
+    if (it.kind === 'not_applicable') {
+      if (/^(n\/?a|not applicable|none|prefer not|i prefer not|decline|i (do not|don't) wish|i choose not)/i.test(ans) &&
+          !/\b(year|date)\b/i.test(q.question)) out[q.question] = ans;
+      return;
+    }
+    // the honest low answer for a skill the CV doesn't show ("Less than 1 year", "None of the above", "Beginner",
+    // "I have not administered an LMS"): an answer, never a claim
+    var lowAns = /^(less than|under|0\b|none|no (direct |prior |professional )?experience|not (familiar|experienced)|never|beginner|novice|minimal|limited|basic|i have not|i haven't|i do not have|i don't have)/i;
+    var skillQ = /experience|familiar|knowledge|worked|used|using|administer|personally|hands-on|performed|manag|built|rate your|skill|proficien|certif|licen|background in/i;
+    if (lowAns.test(ans) && skillQ.test(q.question) && ans.length <= 400 && !numbersIn(ans).some(function (n) { return !/^[01]$/.test(n) && !nums[n]; })) {
+      out[q.question] = ans;
+      return;
+    }
     var isNo = saidNo || /^(no|false|n)\b/i.test(plain_(ans)) || /^no[ ,]/i.test(ans) || /^(0|none|zero)( years?)?$/i.test(plain_(ans));
-    if (isNo) { if (it.kind === 'fact') out[q.question] = ans; return; }  // "No" / "0 years" for what your CV doesn't show
-    var ev = plain_(it.evidence);
-    if (ev.length < 4 || src.indexOf(ev) < 0) return;
+    // "0" / "none" only answers a how-many question; a year, date or name field never gets it
+    if (isNo && /^(0|none|zero)/i.test(plain_(ans)) && (/\b(year|date|month|name|school|degree)\b/i.test(q.question) && !/how many|number of|years of/i.test(q.question))) return;
+    if (isNo) {  // "No" / "0 years" for a skill or experience the CV doesn't show, but only for a yes/no or how-many question
+      var qq = String(q.question).replace(/^[\s\d.)\-]+/, '');
+      if (!opts.length && !/^(do|does|did|have|has|had|are|is|was|were|can|could|will|would|should|may)\b/i.test(qq) &&
+          !/how many|number of|years of|\?/i.test(qq)) return;
+      if (/\bname\b|e-?mail|phone|address|\bcity\b|zip|postal|\bschool\b|\bdegree\b|\btitle\b|employer|company/i.test(qq) &&
+          !/^(do|does|did|have|has|had|are|is|was|were|can|could|will|would)\b/i.test(qq)) return;
+      if (it.kind === 'fact' || it.kind === 'judgement' || (it.kind !== 'preference' && /experience|familiar|knowledge|worked (with|in|on)|used|certif|licen[cs]|background in/i.test(q.question))) out[q.question] = ans;
+      return;
+    }
+    // a year field takes a real 4-digit year from the record ("Present" or "0" make the form reject it)
+    if (/\byear\b/i.test(q.question) && !/how many|years of|number of/i.test(q.question) &&
+        (!/^(19|20)\d\d$/.test(ans) || !nums[ans])) return;
     if (numbersIn(ans).some(function (n) { return !nums[n] && !nums[n.replace('%', '')]; })) return;
+    // practical questions answered with judgement (travel, onboarding visits, schedules, checks): short, no claims about history
+    if (it.kind === 'judgement') {
+      if (ans.length <= 600 && !/\b(i have|i've|i hold|i earned|i led|i managed|years of)\b/i.test(ans)) out[q.question] = ans;
+      return;
+    }
+    if (it.kind === 'personal') {  // light questions ("what motivates you?"): short, no facts
+      if (ans.length <= 400) out[q.question] = ans;
+      return;
+    }
+    // every supporting quote must be the CV/Profile word for word (written answers give several)
+    var evs = (Array.isArray(it.evidence) ? it.evidence : [it.evidence]).map(plain_).filter(function (e) { return e.length >= 4; });
+    if (!evs.length || evs.some(function (e) { return src.indexOf(e) < 0; })) return;
     out[q.question] = ans;
   });
   return out;

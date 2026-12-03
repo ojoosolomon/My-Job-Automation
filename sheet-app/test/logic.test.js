@@ -224,3 +224,17 @@ const ae = L.applyEmail(L.decodeCfEmails(page).replace(/<[^>]+>/g, ' '));
 assert.deepEqual([ae.email, ae.subjectTitle, ae.subjectRule], ['careers@bethetrends.ng', true, false]);
 assert.equal(L.applyEmail('Send your CV to jobs@acme.ng and quote the reference code ACM-12 in the subject line.').subjectRule, true);
 console.log('hidden emails and job-title subjects ok');
+
+// JJ-Board's answer rules: N/A, honest low answers, judgement, never "No" for a name, real years only
+const vq = (q, opts) => ({ question: q, options: opts || [] });
+const V = (it, q) => L.verifyAnswers([it], [q], 'Worked at Femi Associates & Co. Used Zendesk and HubSpot. 2014');
+assert.deepEqual(V({ question: 'Middle name', kind: 'not_applicable', answer: 'N/A', evidence: [] }, vq('Middle name')), { 'Middle name': 'N/A' });
+assert.deepEqual(V({ question: 'How many years of Salesforce experience?', kind: 'fact', answer: 'Less than 1 year', evidence: [] },
+  vq('How many years of Salesforce experience?', ['Less than 1 year', '1-3 years'])), { 'How many years of Salesforce experience?': 'Less than 1 year' });
+assert.deepEqual(V({ question: 'Are you open to occasional video calls outside your hours?', kind: 'judgement', answer: 'Yes', evidence: [] },
+  vq('Are you open to occasional video calls outside your hours?')), { 'Are you open to occasional video calls outside your hours?': 'Yes' });
+assert.deepEqual(V({ question: 'Last name', kind: 'fact', answer: 'No', evidence: [] }, vq('Last name')), {}, 'never "No" for a name');
+assert.deepEqual(V({ question: 'Graduation year', kind: 'fact', answer: 'Present', evidence: [] }, vq('Graduation year')), {});
+assert.deepEqual(V({ question: 'Describe your helpdesk experience', kind: 'essay', answer: 'I used Zendesk and HubSpot at Femi Associates.',
+  evidence: ['Used Zendesk and HubSpot', 'Femi Associates'] }, vq('Describe your helpdesk experience')), { 'Describe your helpdesk experience': 'I used Zendesk and HubSpot at Femi Associates.' });
+console.log('answer rules ok');
