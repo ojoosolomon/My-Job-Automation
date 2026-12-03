@@ -9,7 +9,7 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03d';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-03e';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Cannot apply', PIPELINE: 'Pipeline', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -2235,6 +2235,7 @@ function housekeeping() {
     seedBank_();
     retryStopped(true);
   }
+  try { aiFillAnswers_(); } catch (e) { log_('AI_ANSWERS_FAILED', e.message); }
   retryAnswered_();
   autoSweep_();
   housekeeping_(true);
@@ -2585,7 +2586,46 @@ function seedBank_() {
     return row;
   });
   if (add.length) t.sheet.getRange(t.sheet.getLastRow() + 1, 1, add.length, width).setValues(add);
+  // common questions left blank earlier that now have a standard answer (your answers given in chat): filled in
+  var ans = t.col['Your answer'], why = t.col['Why this answer'], pat = t.col['Pattern'];
+  if (ans !== undefined && pat !== undefined) t.rows.forEach(function (r, i) {
+    if (String(r[ans]).trim()) return;
+    var b = QUESTION_BANK.filter(function (x) { return x.re === String(r[pat] || '') && x.a; })[0];
+    if (!b) return;
+    t.sheet.getRange(i + 2, ans + 1).setValue(b.a);
+    if (why !== undefined) t.sheet.getRange(i + 2, why + 1).setValue(b.why);
+  });
   return add.length;
+}
+
+/**
+ * Questions still blank in the Answers tab (forms asked them and nothing answered them): the AI answers them from your CV,
+ * Source of Truth, Profile and earlier answers, with the same checks as on a form. What it cannot answer truthfully stays
+ * blank. At most 20 a run, once an hour. Applications waiting on them are then sent again by themselves.
+ */
+function aiFillAnswers_() {
+  var props = PropertiesService.getScriptProperties();
+  if (Date.now() - Number(props.getProperty('AI_FILL_AT') || 0) < 3600e3) return 0;
+  props.setProperty('AI_FILL_AT', String(Date.now()));
+  var sh = SpreadsheetApp.getActive().getSheetByName(TAB.ANSWERS);
+  if (!sh) return 0;
+  var t = table_(TAB.ANSWERS), ans = t.col['Your answer'], why = t.col['Why this answer'];
+  if (ans === undefined) return 0;
+  var blank = [];
+  t.rows.forEach(function (r, i) { if (r[0] && !String(r[ans]).trim()) blank.push({ row: i + 2, question: String(r[0]) }); });
+  if (!blank.length) return 0;
+  blank = blank.slice(0, 20);
+  var got = cvAnswers_(blank.map(function (b) { return { question: b.question, options: [], type: 'text' }; }), null);
+  var n = 0;
+  blank.forEach(function (b) {
+    var a = got[b.question];
+    if (a === undefined || !String(a).trim()) return;
+    t.sheet.getRange(b.row, ans + 1).setValue(String(a).slice(0, 1000));
+    if (why !== undefined) t.sheet.getRange(b.row, why + 1).setValue('Answered by the AI from your CV, Source of Truth and earlier answers. Change it if needed.');
+    n++;
+  });
+  if (n) log_('AI_ANSWERS', n + ' question(s) in the Answers tab answered by the AI; waiting applications are sent again');
+  return n;
 }
 
 /**

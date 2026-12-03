@@ -548,11 +548,11 @@ var QUESTION_BANK = [
   { q: 'Are you a U.S. permanent resident (green card holder)?', re: 'permanent resident|green card', a: 'No', why: 'You live in Nigeria.' },
   { q: 'What is your citizenship / nationality?', re: '^(what is your )?(citizenship|nationality)( status)?\\??$|country of citizenship|which country are you a citizen', a: 'Nigerian', why: 'From your Profile.' },
   { q: 'Which country do you live in / country of residence?', re: 'country of residence|(which|what) country (do )?you (currently )?(live|reside|based)|where are you (currently )?(based|located)\\?? \\(country\\)', a: 'Nigeria', why: 'You live in Abuja, Nigeria.' },
-  { q: 'Do you have a valid driver\'s license?', re: 'driver.?s? licen[cs]e|driving licen[cs]e', a: '', why: 'Only you can say.' },
-  { q: 'Have you ever been convicted of a felony or crime?', re: 'convicted|conviction|felony|criminal (record|history|offen)|pled guilty|plead guilty', a: '', why: 'Legal statement: only you can answer.' },
-  { q: 'Have you ever been terminated or asked to resign?', re: 'terminated|fired|discharged|asked to resign|involuntar', a: '', why: 'Only you can say.' },
-  { q: 'Are you bound by a non-compete or non-solicitation agreement?', re: 'non-?compete|non-?solicit|restrictive covenant|agreement.{0,40}(prevent|restrict|limit)', a: '', why: 'Only you can say.' },
-  { q: 'Are you a current or former government employee or official?', re: '(current|former).{0,20}government (employee|official)|government official|public official', a: '', why: 'Only you can say.' },
+  { q: 'Do you have a valid driver\'s license?', re: 'driver.?s? licen[cs]e|driving licen[cs]e', a: 'No', why: 'Your answer.' },
+  { q: 'Have you ever been convicted of a felony or crime?', re: 'convicted|conviction|felony|criminal (record|history|offen)|pled guilty|plead guilty', a: 'No', why: 'Your answer.' },
+  { q: 'Have you ever been terminated or asked to resign?', re: 'terminated|fired|discharged|asked to resign|involuntar', a: 'No', why: 'Your answer.' },
+  { q: 'Are you bound by a non-compete or non-solicitation agreement?', re: 'non-?compete|non-?solicit|restrictive covenant|agreement.{0,40}(prevent|restrict|limit)', a: 'No', why: 'Your answer.' },
+  { q: 'Are you a current or former government employee or official?', re: '(current|former).{0,20}government (employee|official)|government official|public official', a: 'No', why: 'Your answer.' },
   { q: 'Are you willing to undergo a background check?', re: '(willing|able|consent|agree).{0,40}background (check|screen|verification)', a: 'Yes', why: 'Default: please check.' },
   { q: 'Do you currently hold an active security clearance?', re: 'security clearance|active clearance|(secret|top secret|public trust) clearance', a: 'No', why: 'Your CV lists no clearance.' },
   { q: 'Have you served in the U.S. military?', re: 'served in the (u\\.?s\\.? )?(military|armed forces)|military service|active duty', a: 'No', why: 'Your CV lists no military service.' },
@@ -564,15 +564,15 @@ var QUESTION_BANK = [
   { q: 'Are you able to work on-site / in the office?', re: '(work|come|be) (on-?site|in (the )?office|in person)|in-office days|days (per|a) week in (the )?office|hybrid schedule', a: 'No', why: 'You work remotely from Abuja, Nigeria.' },
   { q: 'Are you able to commute to the office location?', re: 'commut', a: 'No', why: 'You work remotely from Abuja, Nigeria.' },
   { q: 'Are you willing to relocate?', re: 'relocat', a: 'No', why: 'Remote roles only.' },
-  { q: 'Are you willing to travel for this role?', re: 'travel', a: '', why: 'Only you can say.' },
+  { q: 'Are you willing to travel for this role?', re: 'travel', a: 'Yes', why: 'Your answer: occasional travel is fine.' },
   { q: 'Are you able to work overtime, evenings, weekends or night shifts when needed?', re: 'overtime|evenings?|weekends?|night shift|graveyard|on-?call|after hours|flexible hours|rotating shifts?', a: 'Yes', why: 'You said you can work at any time.' },
   { q: 'Can you work during US / European business hours or our time zone?', re: '\\b(eastern|est|et|edt|central|cst|pacific|pst|mountain|gmt|bst|cet|uk|us|european|australian|aest)\\b.{0,25}(hours|time ?zone|business)|core hours|(able|willing|comfortable|available|can you|open).{0,40}(hours|time ?zone|shifts?|schedule)|overlap', a: 'Yes', why: 'You said you can work at any time.' },
   { q: 'Are you seeking full-time employment?', re: 'full-?time', a: 'Yes', why: 'Default.' },
   { q: 'Are you open to contract, freelance or part-time work?', re: 'contract(or)? (role|position|work|basis)|freelance|temporary|temp-to-hire|part-?time', a: 'Yes', why: 'Default: please check.' },
   { q: 'Are you comfortable working as an independent contractor?', re: 'independent contractor|as a contractor|contractor agreement|b2b', a: 'Yes', why: 'Remote roles from Nigeria are usually contractor roles.' },
   { q: 'Do you have a quiet home workspace with reliable high-speed internet?', re: 'internet (connection|speed)|reliable internet|high-?speed internet|home office|workspace|work environment.{0,30}(quiet|private)', a: 'Yes', why: 'Default: please check.' },
-  { q: 'Do you have backup power and backup internet (generator, inverter, second ISP)?', re: 'backup (power|internet|electricity|connection)|power (outage|supply|backup)|generator|inverter|\\bups\\b|load ?shedding', a: '', why: 'Only you can say (often asked for remote roles in Africa).' },
-  { q: 'Do you have your own laptop or computer?', re: 'laptop|own (computer|equipment|device)|(personal|own) pc\\b|computer (that|which) meets', a: '', why: 'Only you can say.' },
+  { q: 'Do you have backup power and backup internet (generator, inverter, second ISP)?', re: 'backup (power|internet|electricity|connection)|power (outage|supply|backup)|generator|inverter|\\bups\\b|load ?shedding', a: 'Yes', why: 'Your answer: backup power and backup internet.' },
+  { q: 'Do you have your own laptop or computer?', re: 'laptop|own (computer|equipment|device)|(personal|own) pc\\b|computer (that|which) meets', a: 'Yes', why: 'Your answer.' },
   // pay
   { q: 'What is your desired hourly rate (USD)?', re: 'hourly (rate|pay|wage)|rate per hour|desired (rate|wage)|expected (hourly )?rate|usd (rate|per hour)', a: '{hourly}', why: 'From Profile → hourly_rate.' },
   { q: 'What is your expected monthly salary in Naira?', re: 'naira|\\bngn\\b|₦|monthly (salary|pay|compensation|expectation)|(salary|pay) per month', a: '{salary_ngn}', why: 'From Profile → salary_ngn.' },
@@ -603,12 +603,12 @@ var QUESTION_BANK = [
   { q: 'Do you use AI tools (ChatGPT, Claude, Gemini)?', re: 'chatgpt|\\bclaude\\b|gemini|\\bai tools\\b|generative ai|\\bllm', a: 'Yes', why: 'Your Source of Truth lists ChatGPT, Claude and Gemini.' },
   { q: 'Do you have Slack / ClickUp / Trello experience?', re: '^(do you have )?(any )?(experience (with|using) )?(slack|clickup|trello|notion)( experience)?\\??$', a: 'Yes', why: 'Your Source of Truth lists Slack, ClickUp, Trello and Notion AI.' },
   { q: 'Do you have bookkeeping / reconciliation experience?', re: '^(do you have )?(any )?(experience (with|in) )?(bookkeeping|reconciliation|invoicing|payroll)( experience)?\\??$', a: 'Yes', why: 'Your CV shows bookkeeping, payroll coordination and reconciliation.' },
-  { q: 'Do you have QuickBooks / Xero experience?', re: 'quickbooks|\\bxero\\b|sage|wave accounting', a: '', why: 'Not in your CV: only you can say.' },
-  { q: 'Do you have Asana / Monday / Jira experience?', re: '\\basana\\b|monday\\.com|\\bjira\\b', a: '', why: 'Not in your CV: only you can say.' },
-  { q: 'Do you have SQL / Tableau / Power BI experience?', re: '\\bsql\\b|tableau|power ?bi', a: '', why: 'Not in your CV: only you can say.' },
+  { q: 'Do you have QuickBooks / Xero experience?', re: 'quickbooks|\\bxero\\b|sage|wave accounting', a: 'Yes', why: 'Your answer.' },
+  { q: 'Do you have Asana / Monday / Jira experience?', re: '\\basana\\b|monday\\.com|\\bjira\\b', a: 'No', why: 'Your answer.' },
+  { q: 'Do you have SQL / Tableau / Power BI experience?', re: '\\bsql\\b|tableau|power ?bi', a: 'No', why: 'Not on your CV.' },
   { q: 'Do you hold a professional accounting certification (ACCA, ICAN, CPA)?', re: '\\b(acca|ican|cpa|cma|cia)\\b', a: 'No', why: 'Your CV lists no such certification.' },
-  { q: 'Do you speak a language other than English?', re: 'spanish|french|portuguese|arabic|german|bilingual|other languages?|languages? (do you )?speak|fluent in', a: '', why: 'Only you can say.' },
-  { q: 'What is your typing speed (WPM)?', re: 'typing speed|words per minute|\\bwpm\\b', a: '', why: 'Only you can say.' },
+  { q: 'Do you speak a language other than English?', re: 'spanish|french|portuguese|arabic|german|bilingual|other languages?|languages? (do you )?speak|fluent in', a: 'English (fluent), Yoruba (native)', why: 'Your answer.' },
+  { q: 'What is your typing speed (WPM)?', re: 'typing speed|words per minute|\\bwpm\\b', a: 'About 55 words per minute', why: 'Your answer.' },
   // agreement-style questions
   { q: 'Do you agree to the company\'s privacy policy / data processing?', re: 'privacy (policy|notice)|data (processing|protection)|gdpr|personal (data|information)', a: 'Yes', why: 'Needed to apply.' },
   { q: 'Data transfer: do you consent to your application data being transferred and processed in other countries?', re: '^data transfer|data transfer (consent|agreement|notice)|consent to (the )?(international )?(transfer|processing) of (my |your )?(personal )?data|transfer (of )?(my |your )?(personal )?data (outside|to other|internationally|across)', a: 'Yes', why: 'Needed to apply from Nigeria to a foreign employer.' },
@@ -634,7 +634,7 @@ if (typeof module !== 'undefined') {
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03d';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-03e';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Cannot apply', PIPELINE: 'Pipeline', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -2860,6 +2860,7 @@ function housekeeping() {
     seedBank_();
     retryStopped(true);
   }
+  try { aiFillAnswers_(); } catch (e) { log_('AI_ANSWERS_FAILED', e.message); }
   retryAnswered_();
   autoSweep_();
   housekeeping_(true);
@@ -3210,7 +3211,46 @@ function seedBank_() {
     return row;
   });
   if (add.length) t.sheet.getRange(t.sheet.getLastRow() + 1, 1, add.length, width).setValues(add);
+  // common questions left blank earlier that now have a standard answer (your answers given in chat): filled in
+  var ans = t.col['Your answer'], why = t.col['Why this answer'], pat = t.col['Pattern'];
+  if (ans !== undefined && pat !== undefined) t.rows.forEach(function (r, i) {
+    if (String(r[ans]).trim()) return;
+    var b = QUESTION_BANK.filter(function (x) { return x.re === String(r[pat] || '') && x.a; })[0];
+    if (!b) return;
+    t.sheet.getRange(i + 2, ans + 1).setValue(b.a);
+    if (why !== undefined) t.sheet.getRange(i + 2, why + 1).setValue(b.why);
+  });
   return add.length;
+}
+
+/**
+ * Questions still blank in the Answers tab (forms asked them and nothing answered them): the AI answers them from your CV,
+ * Source of Truth, Profile and earlier answers, with the same checks as on a form. What it cannot answer truthfully stays
+ * blank. At most 20 a run, once an hour. Applications waiting on them are then sent again by themselves.
+ */
+function aiFillAnswers_() {
+  var props = PropertiesService.getScriptProperties();
+  if (Date.now() - Number(props.getProperty('AI_FILL_AT') || 0) < 3600e3) return 0;
+  props.setProperty('AI_FILL_AT', String(Date.now()));
+  var sh = SpreadsheetApp.getActive().getSheetByName(TAB.ANSWERS);
+  if (!sh) return 0;
+  var t = table_(TAB.ANSWERS), ans = t.col['Your answer'], why = t.col['Why this answer'];
+  if (ans === undefined) return 0;
+  var blank = [];
+  t.rows.forEach(function (r, i) { if (r[0] && !String(r[ans]).trim()) blank.push({ row: i + 2, question: String(r[0]) }); });
+  if (!blank.length) return 0;
+  blank = blank.slice(0, 20);
+  var got = cvAnswers_(blank.map(function (b) { return { question: b.question, options: [], type: 'text' }; }), null);
+  var n = 0;
+  blank.forEach(function (b) {
+    var a = got[b.question];
+    if (a === undefined || !String(a).trim()) return;
+    t.sheet.getRange(b.row, ans + 1).setValue(String(a).slice(0, 1000));
+    if (why !== undefined) t.sheet.getRange(b.row, why + 1).setValue('Answered by the AI from your CV, Source of Truth and earlier answers. Change it if needed.');
+    n++;
+  });
+  if (n) log_('AI_ANSWERS', n + ' question(s) in the Answers tab answered by the AI; waiting applications are sent again');
+  return n;
 }
 
 /**
