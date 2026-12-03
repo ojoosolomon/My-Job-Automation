@@ -28,7 +28,15 @@ var NEGATIVE_TITLE = ['engineer', 'developer', 'software', 'sales', 'marketing',
   'therapist', 'pharmacist', 'attorney', 'counsel', 'lawyer', 'scientist', 'accountant', 'cpa', 'driver', 'technician',
   'designer', 'director', 'vp', 'vice', 'chief', 'principal', 'teacher', 'tutor', 'translator', 'recruiter', 'trader',
   'analyst', 'flight', 'procurement', 'sql', 'edi', 'claims', 'fp', 'actuarial', 'underwriter', 'pilot', 'mechanic',
-  'account', 'bdr', 'sdr', 'closer', 'marketer', 'growth'];  // "Account Executive/Manager" are sales roles
+  'account', 'bdr', 'sdr', 'closer', 'marketer', 'growth',  // "Account Executive/Manager" are sales roles
+  // specialist subject roles (AI-training platforms post hundreds: "Chemistry PhD - AI Trainer", "Japanese Transcription")
+  'phd', 'physics', 'physicist', 'chemistry', 'chemist', 'biology', 'biologist', 'mathematics', 'math', 'mathematician',
+  'radiology', 'clinical', 'clinician', 'psychologist', 'psychology', 'economist', 'legal', 'law', 'jd', 'nuclear', 'aerodynamics',
+  'astrophysics', 'bioinformatics', 'genomics', 'fpga', 'vfx', 'blender', 'illustrator', 'music', 'songwriting', 'lyrics',
+  'hygienist', 'laboratory', 'medical', 'healthcare', 'dental', 'veterinary', 'pharmacy', 'redteaming', 'cosmology', 'inventor',
+  'japanese', 'korean', 'german', 'danish', 'italian', 'greek', 'catalan', 'french', 'spanish', 'portuguese', 'dutch', 'swedish',
+  'norwegian', 'finnish', 'polish', 'turkish', 'arabic', 'hindi', 'mandarin', 'chinese', 'cantonese', 'russian', 'hebrew',
+  'vietnamese', 'thai', 'indonesian', 'malay', 'tagalog', 'czech', 'hungarian', 'romanian', 'ukrainian', 'bilingual'];
 // A region in the title ("Support Specialist - LATAM", "Executive Assistant (UK)") limits the job to that region.
 // (EMEA includes Africa, and a time zone like EST is about working hours, which you can do from Nigeria: neither is a reason to skip)
 var TITLE_REGION_CASE = /(^|[\s(\[,\/-])(LATAM|LatAm|APAC|NAMER|EU|UK|US|USA|U\.S\.|ANZ|DACH)($|[\s)\],\/-])/;

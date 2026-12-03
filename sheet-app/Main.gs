@@ -9,7 +9,7 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-04a';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-04b';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Needs your attention', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -408,7 +408,7 @@ var STARTER_COMPANIES = [
   ['Remotive: all others', 'remotive', 'all-others', 'remotive.com'],
   ['Remotive: writing', 'remotive', 'writing', 'remotive.com'],
   ['Himalayas: latest remote jobs', 'himalayas', 'latest', 'himalayas.app'],
-  ['Himalayas: open to Nigeria (newest)', 'himalayas', 'country=NG&pages=25', 'himalayas.app'],
+  ['Himalayas: open to Nigeria (newest)', 'himalayas', 'country=NG&pages=15', 'himalayas.app'],
   ['Himalayas: open to Nigeria, assistant', 'himalayas', 'country=NG&q=assistant&pages=3', 'himalayas.app'],
   ['Himalayas: open to Nigeria, customer support', 'himalayas', 'country=NG&q=customer%20support&pages=3', 'himalayas.app'],
   ['Himalayas: open to Nigeria, customer success', 'himalayas', 'country=NG&q=customer%20success&pages=2', 'himalayas.app'],
@@ -591,7 +591,14 @@ function fetchFeed_(ats, board) {
       for (var pg = 1; pg <= n; pg++) pages.push({ url: 'https://himalayas.app/jobs/api/search?' + q + '&sort=recent&page=' + pg, muteHttpExceptions: true });
     } else for (var off = 0; off < 500; off += 20) pages.push({ url: 'https://himalayas.app/jobs/api?limit=20&offset=' + off, muteHttpExceptions: true });
     var out = [], got = {};
-    UrlFetchApp.fetchAll(pages).forEach(function (r) {
+    var resps = [];
+    for (var b = 0; b < pages.length; b += 5) {  // 5 at a time: Himalayas refuses many at once
+      var part = pages.slice(b, b + 5), rr = UrlFetchApp.fetchAll(part);
+      var again = part.filter(function (x, k) { return rr[k].getResponseCode() === 429 || rr[k].getResponseCode() >= 500; });
+      resps = resps.concat(rr.filter(function (x) { return x.getResponseCode() === 200; }));
+      if (again.length) { Utilities.sleep(1500); resps = resps.concat(UrlFetchApp.fetchAll(again)); }
+    }
+    resps.forEach(function (r) {
       if (r.getResponseCode() !== 200) return;
       (JSON.parse(r.getContentText()).jobs || []).forEach(function (j) {
         var key = String(j.guid || j.applicationLink || j.title);
@@ -1038,6 +1045,13 @@ function findJobs() {
   // the job boards are searched in turn: a run that hits the time limit carries on from there next time
   var off = Number(props.getProperty('FIND_OFFSET') || 0) % Math.max(1, companies.length), skipped = 0;
   companies = companies.slice(off).concat(companies.slice(0, off));
+  var isFeed = function (co) { return AGGREGATORS.indexOf(String(co.r[1]).toLowerCase().trim()) >= 0 ? 1 : 0; };
+  companies = companies.filter(function (co) { return !isFeed(co); }).concat(companies.filter(isFeed));
+  // a job listed earlier from a job list (no form the applier can fill), found now on the employer's own board: upgraded
+  var upgradable = {}, upgraded = 0, pending = [];
+  jobs.rows.forEach(function (r, i) {
+    if (r[jobs.col['Status']] === 'NEW' && String(r[jobs.col['ATS']]) === 'other') upgradable[seenKey_(r[jobs.col['Employer']], r[jobs.col['Title']])] = i + 2;
+  });
   var pre = prefetchBoards_(companies.map(function (co) {
     return { ats: String(co.r[1]).toLowerCase().trim(), board: String(co.r[2]).trim() };
   }), Math.max(15, 90 - (Date.now() - t0) / 1000));
@@ -1050,7 +1064,7 @@ function findJobs() {
       skipped++;
       return;
     }
-    if (k && k % 40 === 0) step(k + ' of ' + companies.length + ' sources searched; ' + added + ' new so far');
+    if (k && k % 40 === 0) step(k + ' of ' + companies.length + ' sources searched; ' + pending.length + ' matching so far');
     // the position is saved as it goes: if Google stops this run, the next one starts after this point, not again here
     if (k % 10 === 0) props.setProperty('FIND_OFFSET', String((off + k + 1) % companies.length));
     try { list = fetchBoard_(ats, board, pre); } catch (e) {
@@ -1093,6 +1107,10 @@ function findJobs() {
       if (score < minFit) { lowFit++; return; }  // below the minimum fit: not listed at all
       matched++;
       var employer = j.employer || c[0], key = seenKey_(employer, j.title);
+      if (!feed && upgradable[key] && boardApply_(ats, board, j)) {
+        setCells_(jobs, upgradable[key], { 'ATS': ats, 'Board': board, 'Apply URL': boardApply_(ats, board, j) });
+        delete upgradable[key]; upgraded++; already++; return;
+      }
       if (seen[j.url] || seen[key]) { already++; return; }  // the same job is often on several boards
       seen[j.url] = seen[key] = true;
       var where = { apply: j.apply, ats: feed ? 'other' : ats, board: feed ? '' : board };
@@ -1100,13 +1118,26 @@ function findJobs() {
       else if (feed) where = { apply: j.apply || j.url, ats: atsOfUrl_(j.apply || j.url), board: '' };
       if (autoOnly && !autoOk_(where.ats, where.apply)) { notAuto++; return; }  // not on a site the applier can fill: not listed
       if (where.ats === 'email' || where.ats === 'email-special') seen[where.apply] = true;
-      jobRow_(jobs, ['J-' + hashOf_(j.url).slice(0, 10), new Date(), employer, j.title, j.location || '', open.ok,
-        tm.match + ': ' + tm.target, where.ats, where.board, j.url, where.apply, 'NEW', String(j.text || '').slice(0, 40000)], score,
+      pending.push({ score: score, employer: employer, values: jobValues_(jobs, ['J-' + hashOf_(j.url).slice(0, 10), new Date(), employer, j.title,
+        j.location || '', open.ok, tm.match + ': ' + tm.target, where.ats, where.board, j.url, where.apply, 'NEW', String(j.text || '').slice(0, 40000)], score,
         { 'Posted': postedDate(j.posted) || '', 'Work type': 'Remote', 'Why eligible': open.why,
-          'Salary range': pay ? pay.text : 'not posted', 'Source': c[0] });
-      added++;
+          'Salary range': pay ? pay.text : 'not posted', 'Source': c[0] }) });
     });
   });
+  // best fit first, at most 3 new jobs per employer per search (one platform can post hundreds), written in one go
+  pending.sort(function (a, b) { return b.score - a.score; });
+  var perEmployer = {}, perCap = Number(props.getProperty('MAX_PER_EMPLOYER') || 3), capped = 0, rowsOut = [];
+  pending.forEach(function (x) {
+    var e = String(x.employer).toLowerCase();
+    if ((perEmployer[e] = (perEmployer[e] || 0) + 1) > perCap) { capped++; return; }
+    rowsOut.push(x.values);
+  });
+  if (rowsOut.length) {
+    var width = Math.max.apply(null, rowsOut.map(function (r) { return r.length; }).concat([jobs.head.length]));
+    rowsOut = rowsOut.map(function (r) { while (r.length < width) r.push(''); return r; });
+    jobs.sheet.getRange(jobs.sheet.getLastRow() + 1, 1, rowsOut.length, width).setValues(rowsOut);
+  }
+  added = rowsOut.length;
   saveUndated_(newUndated);
   rememberEmployers_(hiring);
   if (!skipped) props.setProperty('FIND_OFFSET', '0');
@@ -1118,7 +1149,8 @@ function findJobs() {
   if (statuses.length) ct.sheet.getRange(2, 5, ct.rows.length, 1).setValues(ct.rows.map(function (r) { return [r[4]]; }));
   if (Date.now() - t0 < 200e3) { try { dashboard_(); } catch (e) { log_('DASHBOARD_FAILED', e.message); } }
   // the counts first (the Log cell is cut at 1,000 characters), then the details
-  log_('FIND_JOBS', 'NEW LISTED: ' + added + ' | matches ' + matched + ' (already in Jobs ' + already +
+  log_('FIND_JOBS', 'NEW LISTED: ' + added + (capped ? ' (+' + capped + ' more from employers that already had 3: next searches)' : '') +
+    (upgraded ? ' | ' + upgraded + ' listed jobs now have the employer\'s own form' : '') + ' | matches ' + matched + ' (already in Jobs ' + already +
     (autoOnly ? ', not automatically appliable ' + notAuto : '') + ') | not open to Nigeria ' + elsewhere + ' | older than ' + maxAge +
     ' h or no date ' + tooOld + ' | below ' + minFit + '% fit ' + lowFit + ' | possible scams ' + scams + ' | pay below minimum ' + lowPay +
     ' | sources ' + companies.length + (errors.length ? ' (' + errors.length + ' with problems)' : '') +
@@ -1203,6 +1235,23 @@ function saveUndated_(rows) {
 /** The same job posted on several boards: employer + title, ignoring case and punctuation. */
 function seenKey_(employer, title) {
   return 'K:' + String(employer || '').toLowerCase().replace(/[^a-z0-9]+/g, '') + '|' + String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+/** A Jobs row's values with its fit score and extra named columns, without writing it. */
+function jobValues_(jobs, values, score, extra) {
+  extra = extra || {};
+  extra['Fit score'] = score;
+  Object.keys(extra).forEach(function (k) {
+    if (jobs.col[k] === undefined) return;
+    while (values.length <= jobs.col[k]) values.push('');
+    values[jobs.col[k]] = extra[k];
+  });
+  return values;
+}
+
+/** The application form address of a job found on an employer's own board. */
+function boardApply_(ats, board, j) {
+  return ['greenhouse', 'lever', 'ashby', 'workable', 'smartrecruiters', 'recruitee', 'bamboohr', 'breezy'].indexOf(ats) >= 0 ? (j.apply || j.url) : '';
 }
 
 /** Adds a Jobs row with its fit score (0-100 %) and any extra named columns (Posted, Work type, Salary range...). */
