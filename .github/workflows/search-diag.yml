@@ -1,0 +1,21 @@
+# Runs the Sheet's real job search against the live job sites (in-memory Sheet) and reports timing and results.
+name: Search check
+on:
+  workflow_dispatch:
+    inputs:
+      max_age_hours: { description: 'Maximum job age in hours', default: '168' }
+  push:
+    branches: [main]
+    paths: ['sheet-app/diag/**', '.github/workflows/search-diag.yml']
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Run the search
+        env:
+          DIAG_MAX_AGE: ${{ github.event.inputs.max_age_hours || '168' }}
+        run: node sheet-app/diag/search-diag.js
