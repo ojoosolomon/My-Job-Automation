@@ -9,7 +9,7 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03i';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-03j';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Needs your attention', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -1169,8 +1169,8 @@ function seenKey_(employer, title) {
 
 /** Adds a Jobs row with its fit score (0-100 %) and any extra named columns (Posted, Work type, Salary range...). */
 function jobRow_(jobs, values, score, extra) {
-  ensureColumns_(TAB.JOBS, JOB_COLS);
-  var col = table_(TAB.JOBS).col;
+  // the caller's table already has the columns (re-reading the whole Jobs tab for every new job cost minutes)
+  var col = jobs && jobs.col && jobs.col['Fit score'] !== undefined ? jobs.col : (ensureColumns_(TAB.JOBS, JOB_COLS), table_(TAB.JOBS).col);
   extra = extra || {};
   extra['Fit score'] = score;
   Object.keys(extra).forEach(function (k) {
