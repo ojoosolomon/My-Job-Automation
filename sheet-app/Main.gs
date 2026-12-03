@@ -9,7 +9,7 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03c';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-03d';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Cannot apply', PIPELINE: 'Pipeline', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -907,17 +907,19 @@ function findEmployers_(seconds) {
     props.setProperty('EMPLOYERS_SEARCHED', String(Date.now()));
     props.setProperty('EMPLOYERS_LIST', employersKey_());  // this version of the list is done
   }
+  while (JSON.stringify(checked).length > 8500) checked.shift();  // a saved setting holds 9 KB: the oldest are looked up again later
   props.setProperty('EMPLOYERS_CHECKED', JSON.stringify(checked));
   log_('FIND_EMPLOYERS', 'checked ' + everyone.length + ' employers, added ' + added + ' job boards: ' + Object.keys(found).join(', '));
   return added;
 }
 
 function findJobs() {
-  var t0 = Date.now();  // Apps Script stops a run after 6 minutes
+  var t0 = Date.now();  // Apps Script stops a run after 6 minutes: everything below is budgeted to finish by about 4.5
+  PropertiesService.getScriptProperties().setProperty('LAST_FIND_START', String(t0));  // a run stopped by Google shows in System check
   ensureColumns_(TAB.JOBS, JOB_COLS);
   removeLowFitJobs_(settings_().minFit);  // first, so a removed job can come back if it qualifies later
   removeOldJobs_(settings_().maxAge);
-  try { recheckListed_(60); } catch (e) { log_('RECHECK_FAILED', e.message); }
+  try { recheckListed_(30); } catch (e) { log_('RECHECK_FAILED', e.message); }
   removeOutOfScope_();
   var p = profile_();
   var jobs = table_(TAB.JOBS);
@@ -927,12 +929,7 @@ function findJobs() {
   removedJobs_().forEach(function (x) { seen[x] = true; });  // removed as out of scope: never listed again
   ensureColumns_(TAB.COMPANIES, COMPANY_COLS);
   var props = PropertiesService.getScriptProperties();
-  var working = table_(TAB.COMPANIES).rows.filter(function (r) { return r[2] && !/^not found/.test(r[4]); }).length;
-  if (props.getProperty('EMPLOYERS_LIST') !== employersKey_() ||
-      (working < 25 && Date.now() - Number(props.getProperty('EMPLOYERS_SEARCHED') || 0) > 7 * 86400e3)) {
-    if (props.getProperty('TRIGGERS_VERSION') !== TRIGGERS_VERSION) findEmployers_(90);  // older schedules: no nightly run yet
-  }
-  addNewSources_();
+  addNewSources_();  // (new employers are looked up at night, never here: a search must finish inside Google's 6 minutes)
   var ct = table_(TAB.COMPANIES);
   var companies = [];
   ct.rows.forEach(function (r, i) { if (r[0] && r[1] && r[2] && !/^not found/.test(r[4])) companies.push({ r: r, row: i + 2 }); });
@@ -945,10 +942,10 @@ function findJobs() {
   companies = companies.slice(off).concat(companies.slice(0, off));
   var pre = prefetchBoards_(companies.map(function (co) {
     return { ats: String(co.r[1]).toLowerCase().trim(), board: String(co.r[2]).trim() };
-  }), 100);
+  }), Math.max(20, 150 - (Date.now() - t0) / 1000));
   companies.forEach(function (co, k) {
     var c = co.r, list, ats = String(c[1]).toLowerCase().trim(), board = String(c[2]).trim();
-    if (Date.now() - start > 240e3) {  // Apps Script stops at 6 minutes
+    if (Date.now() - start > 200e3) {  // Apps Script stops at 6 minutes; leave time to save
       if (!skipped) props.setProperty('FIND_OFFSET', String((off + k) % companies.length));
       skipped++;
       return;
@@ -965,6 +962,10 @@ function findJobs() {
       if (!j.title || !j.url) return;
       // any job a board shows open to Nigeria (any role, any date) marks its employer as one that hires here: searched from now on
       if (feed && j.employer && j.employer !== c[0] && openToNigeria(j.location, j.text, j.workplaceType, j.title).ok === 'yes') hiring.push(j.employer);
+      var tm = matchTitle(j.title, p.titles);
+      if (tm.match === 'none') return;
+      var open = openToNigeria(j.location, j.text, j.workplaceType, j.title);  // only jobs that hire someone living in Nigeria
+      if (open.ok === 'no') { elsewhere++; notOpen[open.why.split(':')[0]] = (notOpen[open.why.split(':')[0]] || 0) + 1; return; }
       var when = postedDate(j.posted);
       if (!when) {  // no posting date given: counted from the first time the search saw the job (old ones form a baseline)
         var uk = 'U:' + (j.id || hashOf_(j.url).slice(0, 16));
@@ -973,10 +974,6 @@ function findJobs() {
         if (when) j.posted = when;
       }
       if (!when || !postedWithin(when, maxAge)) { tooOld++; return; }  // only jobs posted within the maximum job age
-      var tm = matchTitle(j.title, p.titles);
-      if (tm.match === 'none') return;
-      var open = openToNigeria(j.location, j.text, j.workplaceType, j.title);  // only jobs that hire someone living in Nigeria
-      if (open.ok === 'no') { elsewhere++; notOpen[open.why.split(':')[0]] = (notOpen[open.why.split(':')[0]] || 0) + 1; return; }
       var scam = scamSigns(j.title + '\n' + j.text);
       if (scam) { scams++; log_('POSSIBLE_SCAM_SKIPPED', (j.employer || c[0]) + ' — ' + j.title + ': ' + scam + ' ' + j.url); return; }
       var pay = parseSalary(j.salary, j.text);
@@ -988,7 +985,7 @@ function findJobs() {
       if (seen[j.url] || seen[key]) { already++; return; }  // the same job is often on several boards
       seen[j.url] = seen[key] = true;
       var where = { apply: j.apply, ats: feed ? 'other' : ats, board: feed ? '' : board };
-      if (feed && Date.now() - start < 290e3 && resolved < 70) { where = resolveApply_(j.apply || j.url, j.text); resolved++; }
+      if (feed && Date.now() - start < 235e3 && resolved < 50) { where = resolveApply_(j.apply || j.url, j.text); resolved++; }
       else if (feed) where = { apply: j.apply || j.url, ats: atsOfUrl_(j.apply || j.url), board: '' };
       if (autoOnly && !autoOk_(where.ats, where.apply)) { notAuto++; return; }  // not on a site the applier can fill: not listed
       if (where.ats === 'email' || where.ats === 'email-special') seen[where.apply] = true;
@@ -1037,6 +1034,10 @@ function undatedJobs_() {
     try { sh.hideSheet(); } catch (e) { /* hiding is only for tidiness */ }
   }
   var n = sh.getLastRow();
+  if (n > 5000) {  // an earlier version recorded every undated posting, of any role: start a fresh, small record
+    sh.getRange(2, 1, n - 1, 2).clearContent();
+    n = 1;
+  }
   if (n > 1) sh.getRange(2, 1, n - 1, 2).getValues().forEach(function (r) {
     if (r[0]) out[String(r[0])] = r[1] instanceof Date ? r[1].getTime() : 0;
   });
@@ -1712,7 +1713,9 @@ function startOver() {
     sent.push({ url: jr > 0 ? jobs.rows[jr - 2][jobs.col['Job URL']] : r[apps.col['Job URL']],
       employer: String(r[apps.col['Employer']]).toLowerCase().trim(), time: new Date(r[apps.col['Decision time']] || r[apps.col['Updated']] || Date.now()).getTime() });
   });
-  PropertiesService.getScriptProperties().setProperty('SENT_BEFORE', JSON.stringify(sent.slice(-150)));
+  var keep = sent.slice(-150);
+  while (JSON.stringify(keep).length > 8500) keep.shift();  // a saved setting holds 9 KB
+  PropertiesService.getScriptProperties().setProperty('SENT_BEFORE', JSON.stringify(keep));
   [TAB.JOBS, TAB.APPS, TAB.INBOX, TAB.LOG].forEach(function (name) {
     var sh = SpreadsheetApp.getActive().getSheetByName(name);
     if (sh && sh.getLastRow() > 1) sh.deleteRows(2, sh.getLastRow() - 1);
@@ -1888,6 +1891,10 @@ function systemCheck() {
     '; instant start ' + (props.getProperty('GITHUB_TOKEN') ? 'connected' : 'NOT connected'));
   if (!props.getProperty('GITHUB_TOKEN')) fix.push('Connect GitHub for instant applying (menu) so applications go out within minutes.');
   var fj = lastLogOf_('FIND_JOBS', rows), pr = lastLogOf_('PREPARED', rows), pp = lastLogOf_('PREPARE', rows);
+  var started = Number(props.getProperty('LAST_FIND_START') || 0);
+  if (started && (!fj || new Date(fj[0]).getTime() < started) && now - started > 10 * 60e3)
+    fix.push('The last search started ' + Math.round((now - started) / 60e3) + ' min ago but never finished: Google stopped it at its ' +
+      '6-minute limit. See Extensions → Apps Script → Executions, and send me the error.');
   out.push('Last search: ' + ago(fj) + (fj ? ' (' + String(fj[2]).split('||')[0].slice(0, 200) + ')' : ''));
   out.push('Last package prepared: ' + ago(pr) + (pp ? '; last prepare run: ' + String(pp[2]).slice(0, 160) : ''));
   if (!fj || now - new Date(fj[0]).getTime() > 6 * 3600e3) fix.push('No search in 6 hours: run "Find jobs now" and see Extensions → Apps Script → Executions for errors.');
