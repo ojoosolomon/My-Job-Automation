@@ -634,7 +634,7 @@ if (typeof module !== 'undefined') {
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03a';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-03b';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Cannot apply', PIPELINE: 'Pipeline', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -759,15 +759,7 @@ function setup() {
   if (!props.getProperty('APPLIER_SECRET')) props.setProperty('APPLIER_SECRET', Utilities.getUuid() + Utilities.getUuid());
   if (!props.getProperty('FOLDER_ID')) props.setProperty('FOLDER_ID', DriveApp.createFolder('Job Board applications').getId());
 
-  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('findJobs').timeBased().everyHours(4).create();
-  ScriptApp.newTrigger('prepareNew').timeBased().everyHours(1).create();  // new jobs are prepared and applied within the hour
-  ScriptApp.newTrigger('checkInbox').timeBased().everyHours(1).create();
-  ScriptApp.newTrigger('housekeeping').timeBased().everyMinutes(15).create();
-  ScriptApp.newTrigger('onEditInstalled').forSpreadsheet(ss).onEdit().create();
-  ScriptApp.newTrigger('dailySummary').timeBased().atHour(19).nearMinute(30).everyDays(1).create();
-  ScriptApp.newTrigger('herUpdate').timeBased().onWeekDay(ScriptApp.WeekDay.TUESDAY).atHour(9).create();  // your updates:
-  ScriptApp.newTrigger('herUpdate').timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY).atHour(9).create();   // Tue and Fri
+  installTriggers_();
   var s = settings_();
   log_('SETUP', 'model ' + props.getProperty('GEMINI_MODEL') + '; auto-apply ' + (s.auto ? 'ON' : 'OFF') + ', limit ' + s.limit + '/day');
   ui.alert('Job Board is set up.\n\nNext: import the prepared profile into the Profile tab, then use "Find jobs now".\n' +
@@ -803,6 +795,30 @@ function viewTabs_() {
       c('Status') + ':' + c('Status') + ', "NOT SENT")']];
   pipe.getRange(2, 1, stages.length, 2).setValues(stages);
 }
+
+/**
+ * The schedules. Google gives a free account about 90 minutes of running time a day, so: searching every 4 hours, preparing
+ * and sending every 15 minutes (it stops quickly when there is nothing to do), new employers looked up once a night.
+ * Changing them here updates every Sheet by itself (prepareNew re-installs them when TRIGGERS_VERSION differs).
+ */
+var TRIGGERS_VERSION = '2026-12-03';
+function installTriggers_() {
+  var ss = SpreadsheetApp.getActive();
+  ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('findJobs').timeBased().everyHours(4).create();
+  ScriptApp.newTrigger('prepareNew').timeBased().everyMinutes(15).create();  // prepare, send, tidy (housekeeping included)
+  ScriptApp.newTrigger('checkInbox').timeBased().everyHours(1).create();
+  ScriptApp.newTrigger('nightlyEmployers').timeBased().atHour(2).everyDays(1).create();
+  ScriptApp.newTrigger('onEditInstalled').forSpreadsheet(ss).onEdit().create();
+  ScriptApp.newTrigger('dailySummary').timeBased().atHour(19).nearMinute(30).everyDays(1).create();
+  ScriptApp.newTrigger('herUpdate').timeBased().onWeekDay(ScriptApp.WeekDay.TUESDAY).atHour(9).create();  // your updates:
+  ScriptApp.newTrigger('herUpdate').timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY).atHour(9).create();   // Tue and Fri
+  PropertiesService.getScriptProperties().setProperty('TRIGGERS_VERSION', TRIGGERS_VERSION);
+  log_('SCHEDULES', 'search every 4 h, prepare and send every 15 min, inbox hourly, new employers nightly');
+}
+
+/** Nightly: look up the job pages of new employers (up to 5 minutes), so daytime minutes go to preparing and sending. */
+function nightlyEmployers() { findEmployers_(300); }
 
 function listModels_() {
   var key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
@@ -1536,7 +1552,9 @@ function findJobs() {
   var props = PropertiesService.getScriptProperties();
   var working = table_(TAB.COMPANIES).rows.filter(function (r) { return r[2] && !/^not found/.test(r[4]); }).length;
   if (props.getProperty('EMPLOYERS_LIST') !== employersKey_() ||
-      (working < 25 && Date.now() - Number(props.getProperty('EMPLOYERS_SEARCHED') || 0) > 7 * 86400e3)) findEmployers_(90);
+      (working < 25 && Date.now() - Number(props.getProperty('EMPLOYERS_SEARCHED') || 0) > 7 * 86400e3)) {
+    if (props.getProperty('TRIGGERS_VERSION') !== TRIGGERS_VERSION) findEmployers_(90);  // older schedules: no nightly run yet
+  }
   addNewSources_();
   var ct = table_(TAB.COMPANIES);
   var companies = [];
@@ -2136,6 +2154,11 @@ function appliedRecently_(employer) {
 
 /** Ranks NEW jobs open to Nigeria by fit, prepares the best ones, and (if auto-apply is on) applies to them. */
 function prepareNew() {
+  var props0 = PropertiesService.getScriptProperties();
+  if (props0.getProperty('TRIGGERS_VERSION') !== TRIGGERS_VERSION) {  // new schedules after a code update: install them
+    try { installTriggers_(); } catch (e) { log_('SCHEDULES_FAILED', e.message); }
+  }
+  try { housekeeping(); } catch (e) { log_('HOUSEKEEPING_FAILED', e.message); }
   var s = settings_();
   var p = profile_();
   try { recheckListed_(90); } catch (e) { log_('RECHECK_FAILED', e.message); }  // real application forms first, out-of-scope out
@@ -2159,7 +2182,7 @@ function prepareNew() {
   });
   // All are at the minimum fit or above. Sites that usually go through by themselves come first, then the best fit.
   cands.sort(function (a, b) { return a.tier - b.tier || b.score - a.score; });
-  var perRun = Number(PropertiesService.getScriptProperties().getProperty('MAX_PER_RUN') || 3), n = 0, checks = 0;
+  var perRun = Number(PropertiesService.getScriptProperties().getProperty('MAX_PER_RUN') || 2), n = 0, checks = 0;  // every 15 minutes
   for (var i = 0; i < cands.length && n < perRun; i++) {
     var c = cands[i];
     if (s.auto && autoToday_() >= s.limit) { why.stopped = 'daily limit of ' + s.limit + ' applications reached'; break; }
