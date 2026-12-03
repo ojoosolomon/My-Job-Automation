@@ -11,13 +11,13 @@ function sheet(rows) {
 }
 const JOB = ['Job ID', 'Found', 'Employer', 'Title', 'Location', 'Open to Nigeria', 'Title match', 'ATS', 'Board', 'Job URL', 'Apply URL',
   'Status', 'Description', 'Fit score', 'Posted', 'Work type', 'Why eligible', 'Salary range', 'Source'];
-const job = (id, title, loc, status, apply, why) => [id, '', 'Acme', title, loc, 'yes', 'similar: x', 'other', '', 'https://himalayas.app/x/' + id,
-  apply || 'https://himalayas.app/x/' + id, status, 'Help our customers.', 80, new Date(), 'Remote', why || 'Open worldwide: Remote - Anywhere', '', 'Himalayas'];
+const job = (id, title, loc, status, apply, why) => [id, '', 'Acme', title, loc, 'yes', 'similar: x', 'other', '', 'https://remotive.com/x/' + id,
+  apply || 'https://remotive.com/x/' + id, status, 'Help our customers.', 80, new Date(), 'Remote', why || 'Open worldwide: Remote - Anywhere', '', 'Himalayas'];
 const jobs = sheet([JOB,
-  job('J-1', 'Customer Support Specialist', 'Remote - Anywhere in the World', 'PREPARED', 'https://himalayas.app/companies/acme/jobs/cs'),
+  job('J-1', 'Customer Support Specialist', 'Remote - Anywhere in the World', 'PREPARED', 'https://remotive.com/acme/jobs/cs'),
   job('J-2', 'Senior Flight Operations Expert', 'Remote - Anywhere in the World', 'NEW'),
   job('J-3', 'Product Support Specialist - LATAM', 'Remote - Anywhere in the World', 'NEW'),
-  job('J-4', 'Executive Assistant', 'Remote - Anywhere in the World', 'PREPARED', 'https://himalayas.app/companies/acme/jobs/ea')]);
+  job('J-4', 'Executive Assistant', 'Remote - Anywhere in the World', 'PREPARED', 'https://remotive.com/acme/jobs/ea')]);
 const APP = ['App ID', 'Job ID', 'Employer', 'Title', 'Job URL', 'Resume PDF', 'Cover letter PDF', 'Fact check', 'Package hash', 'Decision',
   'Decision time', 'Status', 'Result', 'Updated', 'History'];
 const apps = sheet([APP,
@@ -48,6 +48,6 @@ assert.notEqual(a1[ac('Package hash')], 'old', 'the approval check covers the ne
 assert.match(String(jobs.rows[2][jc('Status')]), /^SKIPPED — Title is not one of your target roles/);
 assert.match(String(jobs.rows[3][jc('Status')]), /^SKIPPED — Title limits it to a region/);
 assert.equal(apps.rows[2][ac('Status')], 'SUBMITTED', 'an application already sent is never touched');
-assert.equal(jobs.rows[4][jc('Apply URL')], 'https://himalayas.app/companies/acme/jobs/ea');
+assert.equal(jobs.rows[4][jc('Apply URL')], 'https://remotive.com/acme/jobs/ea');
 assert.deepEqual([out.fixed, out.dropped], [1, 2]);
 console.log('recheck tests passed');

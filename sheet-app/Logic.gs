@@ -63,7 +63,7 @@ function matchTitle(title, targets) {
   // "Armenian Language Expert", "Pashto Language Specialist": a language other than English or Yoruba
   var lang = String(title).match(/\b([A-Za-z\u00C0-\u024F]+)[\s-]+(language|speaker|speaking|transcription|translation|localization|linguist)\b/i);
   if (lang && !/^(english|yoruba|native|the|a|sign|natural|plain|body)$/i.test(lang[1])) return { match: 'none', target: null };
-  if (/\blanguage\b/i.test(title) && !/\b(english|yoruba)\b/i.test(title) && /\b(expert|specialist|evaluator|trainer|reviewer|annotator|rater)\b/i.test(title)) return { match: 'none', target: null };
+  if (/\blanguage\b/i.test(title) && !/\b(english|yoruba)\b/i.test(title) && /\b(expert|specialist|evaluator|trainer|reviewer)\b/i.test(title)) return { match: 'none', target: null };
   var norm = ' ' + tw.join(' ') + ' ';
   var best = { match: 'none', target: null, score: 0 };
   for (var i = 0; i < targets.length; i++) {
