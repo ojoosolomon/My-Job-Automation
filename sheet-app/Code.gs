@@ -651,7 +651,7 @@ if (typeof module !== 'undefined') {
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-04d';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-04e';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Needs your attention', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -1388,6 +1388,9 @@ function fetchFeed_(ats, board) {
  * Follows redirects and looks in that page for the employer's application link (or an apply-by-email address).
  * Returns {apply, ats, board}.
  */
+/** Job boards behind Cloudflare's robot check: their pages cannot be read by any automated tool. */
+function cloudflareBoard_(url) { return /^https?:\/\/([^\/]*\.)?(himalayas\.app|weworkremotely\.com)\//i.test(String(url || '')); }
+
 function resolveApply_(url, text) {
   var found = function (u) {
     u = String(u).replace(/&amp;/g, '&').replace(/[?&]utm_[^&#]*/g, '').replace(/[?&]$/, '');
@@ -1403,7 +1406,7 @@ function resolveApply_(url, text) {
   var direct = found(url);
   if (direct) return direct;
   // sites behind Cloudflare's robot check (Himalayas, We Work Remotely): nothing can be read there, so no time is spent
-  if (/^https?:\/\/([^\/]*\.)?(himalayas\.app|weworkremotely\.com)\//i.test(String(url))) return { apply: url, ats: 'other', board: '' };
+  if (cloudflareBoard_(url)) return { apply: url, ats: 'other', board: '' };
   var first = openPage_(url);
   if (first.hit) return first.hit;
   // the page's own links, including those hidden in its code (JSON writes "https:\/\/..." with escaped slashes)
@@ -1795,7 +1798,7 @@ function findJobs() {
       if (seen[j.url] || seen[key]) { already++; return; }  // the same job is often on several boards
       seen[j.url] = seen[key] = true;
       var where = { apply: j.apply, ats: feed ? 'other' : ats, board: feed ? '' : board };
-      if (feed && Date.now() - start < 150e3 && resolved < 15) { where = resolveApply_(j.apply || j.url, j.text); resolved++; }
+      if (feed && !cloudflareBoard_(j.apply || j.url) && Date.now() - start < 150e3 && resolved < 25) { where = resolveApply_(j.apply || j.url, j.text); resolved++; }
       else if (feed) where = { apply: j.apply || j.url, ats: atsOfUrl_(j.apply || j.url), board: '' };
       if (autoOnly && !autoOk_(where.ats, where.apply)) { notAuto++; return; }  // not on a site the applier can fill: not listed
       if (where.ats === 'email' || where.ats === 'email-special') seen[where.apply] = true;
