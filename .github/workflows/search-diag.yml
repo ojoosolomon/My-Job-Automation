@@ -15,7 +15,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
+      - name: Probe job sources
+        run: node sheet-app/diag/probe-sources.js
       - name: Run the search
+        if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[search]') }}
         env:
           DIAG_MAX_AGE: ${{ github.event.inputs.max_age_hours || '168' }}
         run: node sheet-app/diag/search-diag.js
