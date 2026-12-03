@@ -634,7 +634,7 @@ if (typeof module !== 'undefined') {
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03e';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-03f';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Cannot apply', PIPELINE: 'Pipeline', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -1082,7 +1082,8 @@ function fetchBoard_(ats, board, prefetched) {
     // many employers list their own careers page; every Greenhouse job also has the hosted form the applier can fill
     var pay = (j.pay_input_ranges || [])[0];
     return { id: 'gh-' + j.id, title: j.title, location: (j.location || {}).name, url: j.absolute_url,
-      apply: 'https://boards.greenhouse.io/embed/job_app?for=' + board + '&token=' + j.id, text: stripHtml_(j.content),
+      apply: 'https://boards.greenhouse.io/embed/job_app?for=' + board + '&token=' + j.id, text: null,
+      lazyText: function () { return stripHtml_(j.content); },  // cleaned only if the title matches (saves minutes)
       posted: j.first_published || '', salary: pay ? { min: pay.min_cents / 100, max: pay.max_cents / 100, interval: pay.title } : null };
   });
   if (ats === 'workable') return (d.jobs || []).map(function (j) {
@@ -1090,13 +1091,16 @@ function fetchBoard_(ats, board, prefetched) {
     var base = j.url || j.shortlink || ('https://apply.workable.com/' + board + '/j/' + j.shortcode + '/');
     return { id: 'wk-' + (j.shortcode || hashOf_(base).slice(0, 10)), title: j.title, employer: d.name || '',
       location: j.telecommuting ? 'Remote - ' + (place || 'not stated') : place, workplaceType: j.telecommuting ? 'remote' : '',
-      url: base, apply: j.application_url || base.replace(/\/?$/, '/') + 'apply/', text: stripHtml_(j.description || ''),
+      url: base, apply: j.application_url || base.replace(/\/?$/, '/') + 'apply/', text: null,
+      lazyText: function () { return stripHtml_(j.description || ''); },
       posted: j.created_at || j.published_on || '', salary: null };
   });
   if (ats === 'lever') return d.map(function (j) {
-    var lists = (j.lists || []).map(function (x) { return x.text + '\n' + stripHtml_(x.content); }).join('\n');
     return { id: 'lv-' + j.id, title: j.text, location: (j.categories || {}).location, workplaceType: j.workplaceType,
-      url: j.hostedUrl, apply: j.applyUrl || (j.hostedUrl + '/apply'), text: [j.descriptionPlain, lists, j.additionalPlain].join('\n'),
+      url: j.hostedUrl, apply: j.applyUrl || (j.hostedUrl + '/apply'), text: null, lazyText: function () {
+        var lists = (j.lists || []).map(function (x) { return x.text + '\n' + stripHtml_(x.content); }).join('\n');
+        return [j.descriptionPlain, lists, j.additionalPlain].join('\n');
+      },
       posted: j.createdAt ? new Date(j.createdAt) : '', salary: j.salaryRange ? { min: j.salaryRange.min, max: j.salaryRange.max,
         interval: j.salaryRange.interval } : null };
   });
@@ -1544,9 +1548,7 @@ function findJobs() {
   ensureColumns_(TAB.JOBS, JOB_COLS);
   removeLowFitJobs_(settings_().minFit);  // first, so a removed job can come back if it qualifies later
   removeOldJobs_(settings_().maxAge);
-  try { recheckListed_(30); } catch (e) { log_('RECHECK_FAILED', e.message); }
-  removeOutOfScope_();
-  var p = profile_();
+  var p = profile_();  // (re-checks and clean-up run in the 15-minute preparing runs, not here)
   var jobs = table_(TAB.JOBS);
   var seen = {};
   jobs.rows.forEach(function (r) { seen[r[jobs.col['Job URL']]] = true; });
@@ -1568,27 +1570,30 @@ function findJobs() {
   var pre = prefetchBoards_(companies.map(function (co) {
     return { ats: String(co.r[1]).toLowerCase().trim(), board: String(co.r[2]).trim() };
   }), Math.max(20, 150 - (Date.now() - t0) / 1000));
+  var statuses = [], timeUp = false;
   companies.forEach(function (co, k) {
     var c = co.r, list, ats = String(c[1]).toLowerCase().trim(), board = String(c[2]).trim();
-    if (Date.now() - start > 200e3) {  // Apps Script stops at 6 minutes; leave time to save
+    if (timeUp || Date.now() - start > 190e3) {  // Apps Script stops at 6 minutes; leave time to save
       if (!skipped) props.setProperty('FIND_OFFSET', String((off + k) % companies.length));
       skipped++;
       return;
     }
     try { list = fetchBoard_(ats, board, pre); } catch (e) {
       errors.push(String(e.message));
-      if (/HTTP 404/.test(e.message)) ct.sheet.getRange(co.row, 5).setValue('not found (board moved or renamed)');
+      if (/HTTP 404/.test(e.message)) statuses.push([co.row, 'not found (board moved or renamed)']);
       return;
     }
     var searchedBefore = /^ok:/.test(String(c[4])) && !baselineAll;  // first search of a source: its undated jobs are a baseline
-    ct.sheet.getRange(co.row, 5).setValue('ok: ' + list.length + ' open jobs (' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd MMM HH:mm') + ')');
+    statuses.push([co.row, 'ok: ' + list.length + ' open jobs (' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'd MMM HH:mm') + ')']);
     var feed = AGGREGATORS.indexOf(ats) >= 0;
     list.forEach(function (j) {
-      if (!j.title || !j.url) return;
+      if (timeUp || !j.title || !j.url) return;
+      if (Date.now() - start > 250e3) { timeUp = true; if (!skipped) props.setProperty('FIND_OFFSET', String((off + k) % companies.length)); skipped++; return; }
       // any job a board shows open to Nigeria (any role, any date) marks its employer as one that hires here: searched from now on
       if (feed && j.employer && j.employer !== c[0] && openToNigeria(j.location, j.text, j.workplaceType, j.title).ok === 'yes') hiring.push(j.employer);
       var tm = matchTitle(j.title, p.titles);
       if (tm.match === 'none') return;
+      if (typeof j.text !== 'string') j.text = j.lazyText ? j.lazyText() : '';
       var open = openToNigeria(j.location, j.text, j.workplaceType, j.title);  // only jobs that hire someone living in Nigeria
       if (open.ok === 'no') { elsewhere++; notOpen[open.why.split(':')[0]] = (notOpen[open.why.split(':')[0]] || 0) + 1; return; }
       var when = postedDate(j.posted);
@@ -1610,7 +1615,7 @@ function findJobs() {
       if (seen[j.url] || seen[key]) { already++; return; }  // the same job is often on several boards
       seen[j.url] = seen[key] = true;
       var where = { apply: j.apply, ats: feed ? 'other' : ats, board: feed ? '' : board };
-      if (feed && Date.now() - start < 235e3 && resolved < 50) { where = resolveApply_(j.apply || j.url, j.text); resolved++; }
+      if (feed && Date.now() - start < 220e3 && resolved < 30) { where = resolveApply_(j.apply || j.url, j.text); resolved++; }
       else if (feed) where = { apply: j.apply || j.url, ats: atsOfUrl_(j.apply || j.url), board: '' };
       if (autoOnly && !autoOk_(where.ats, where.apply)) { notAuto++; return; }  // not on a site the applier can fill: not listed
       if (where.ats === 'email' || where.ats === 'email-special') seen[where.apply] = true;
@@ -1626,7 +1631,10 @@ function findJobs() {
   if (!skipped) props.setProperty('FIND_OFFSET', '0');
   else errors.push(skipped + ' source(s) left for the next run (time limit)');
   sortJobsByFit_();
-  try { dashboard_(); } catch (e) { log_('DASHBOARD_FAILED', e.message); }
+  // the sources' statuses in one write (one cell at a time took a minute with 300+ sources)
+  statuses.forEach(function (x) { ct.rows[x[0] - 2][4] = x[1]; });
+  if (statuses.length) ct.sheet.getRange(2, 5, ct.rows.length, 1).setValues(ct.rows.map(function (r) { return [r[4]]; }));
+  if (Date.now() - t0 < 290e3) { try { dashboard_(); } catch (e) { log_('DASHBOARD_FAILED', e.message); } }
   // the counts first (the Log cell is cut at 1,000 characters), then the details
   log_('FIND_JOBS', 'NEW LISTED: ' + added + ' | matches ' + matched + ' (already in Jobs ' + already +
     (autoOnly ? ', not automatically appliable ' + notAuto : '') + ') | not open to Nigeria ' + elsewhere + ' | older than ' + maxAge +
@@ -2165,7 +2173,7 @@ function prepareNew() {
   try { housekeeping(); } catch (e) { log_('HOUSEKEEPING_FAILED', e.message); }
   var s = settings_();
   var p = profile_();
-  try { recheckListed_(90); } catch (e) { log_('RECHECK_FAILED', e.message); }  // real application forms first, out-of-scope out
+  try { recheckListed_(45); } catch (e) { log_('RECHECK_FAILED', e.message); }  // real application forms first, out-of-scope out
   ensureColumns_(TAB.JOBS, JOB_COLS);
   var jobs = table_(TAB.JOBS);
   var cands = [], leverOff = leverBlocked_();

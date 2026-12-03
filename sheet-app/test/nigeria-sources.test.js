@@ -33,7 +33,7 @@ function xml(text) {
 function sheet(rows) {
   return { rows, getLastColumn: () => rows[0].length, getLastRow: () => rows.length,
     getRange: (r, c, nr, nc) => ({ getValues: () => rows.slice(r - 1, r - 1 + (nr || 1)).map(x => x.slice(c - 1, c - 1 + (nc || 1))),
-      getValue: () => (rows[r - 1] || [])[c - 1], sort() {}, setValues: (v) => v.forEach((x, k) => { rows[r - 1 + k] = x; }),
+      getValue: () => (rows[r - 1] || [])[c - 1], sort() {}, setValues: (v) => v.forEach((x, k) => { while (rows.length < r + k) rows.push([]); x.forEach((y, i) => { rows[r - 1 + k][c - 1 + i] = y; }); }),
       setValue: (v) => { while (rows.length < r) rows.push([]); rows[r - 1][c - 1] = v; return { setFontWeight() {} }; } }),
     getDataRange: () => ({ getValues: () => rows.map(x => x.slice()) }), appendRow: (x) => rows.push(x), deleteRow: (n) => rows.splice(n - 1, 1),
     isSheetHidden: () => true, hideSheet() {} };
