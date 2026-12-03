@@ -6,7 +6,7 @@ on:
       max_age_hours: { description: 'Maximum job age in hours', default: '168' }
   push:
     branches: [main]
-    paths: ['sheet-app/diag/**', '.github/workflows/search-diag.yml']
+    paths: ['sheet-app/**', '.github/workflows/search-diag.yml']
 jobs:
   search:
     runs-on: ubuntu-latest
@@ -15,6 +15,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
+      - name: Probe job links
+        run: node sheet-app/diag/probe-links.js
       - name: Probe job sources
         run: node sheet-app/diag/probe-sources.js
       - name: Run the search
