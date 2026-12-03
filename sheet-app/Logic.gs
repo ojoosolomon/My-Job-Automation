@@ -60,6 +60,9 @@ function concepts_(ws) {
 function matchTitle(title, targets) {
   var tw = words_(title);
   if (tw.some(function (w) { return NEGATIVE_TITLE.indexOf(w) >= 0; })) return { match: 'none', target: null };
+  // "Armenian Language Expert", "Pashto Language Specialist": a language other than English or Yoruba
+  var lang = String(title).match(/\b([A-Za-z\u00C0-\u024F]+)[\s-]+(language|speaker|speaking|transcription|translation|localization|linguist)\b/i);
+  if (lang && !/^(english|yoruba|native|the|a|sign|natural|plain|body)$/i.test(lang[1])) return { match: 'none', target: null };
   var norm = ' ' + tw.join(' ') + ' ';
   var best = { match: 'none', target: null, score: 0 };
   for (var i = 0; i < targets.length; i++) {

@@ -9,7 +9,7 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-04b';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-04c';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Needs your attention', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -562,8 +562,41 @@ function fetchBoard_(ats, board, prefetched) {
   });
 }
 
+/**
+ * Job-list downloads: recorded first (FEED_RECORD), then all fetched at the same time (FEED_CACHE), so one slow site
+ * costs its wait once, in parallel with the others, instead of adding a minute to the search.
+ */
+var FEED_CACHE = null, FEED_RECORD = null;
+function feedGet_(url, headers) {
+  if (FEED_RECORD) { FEED_RECORD.push(url); throw new Error('__recorded__'); }
+  if (FEED_CACHE && FEED_CACHE[url]) { var hit = FEED_CACHE[url]; delete FEED_CACHE[url]; return hit; }
+  return UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: headers || {} });
+}
+
+/** Downloads the first page of every job list (not Himalayas, which already fetches its pages together) in parallel. */
+function prefetchFeeds_(feeds) {
+  var urls = [];
+  feeds.forEach(function (f) {
+    if (f.ats === 'himalayas') return;
+    FEED_RECORD = [];
+    try { fetchFeed_(f.ats, f.board); } catch (e) { /* recorded */ }
+    urls = urls.concat(FEED_RECORD);
+    FEED_RECORD = null;
+  });
+  FEED_CACHE = {};
+  urls = urls.filter(function (u, i) { return urls.indexOf(u) === i; });
+  for (var i = 0; i < urls.length; i += 25) {
+    var part = urls.slice(i, i + 25);
+    try {
+      UrlFetchApp.fetchAll(part.map(function (u) { return { url: u, muteHttpExceptions: true, headers: { Accept: 'application/json, application/rss+xml, text/xml, */*' } }; }))
+        .forEach(function (r, k) { FEED_CACHE[part[k]] = r; });
+    } catch (e) { /* that group is fetched one by one */ }
+  }
+  return urls.length;
+}
+
 function getJson_(url) {
-  var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { Accept: 'application/json' } });
+  var res = feedGet_(url, { Accept: 'application/json' });
   if (res.getResponseCode() !== 200) throw new Error(url.split('/')[2] + ' HTTP ' + res.getResponseCode());
   return JSON.parse(res.getContentText());
 }
@@ -634,7 +667,7 @@ function fetchFeed_(ats, board) {
     });
   }
   if (ats === 'weworkremotely') {
-    var res = UrlFetchApp.fetch('https://weworkremotely.com/categories/' + board + '.rss', { muteHttpExceptions: true });
+    var res = feedGet_('https://weworkremotely.com/categories/' + board + '.rss');
     if (res.getResponseCode() !== 200) throw new Error('weworkremotely:' + board + ' HTTP ' + res.getResponseCode());
     var ch = XmlService.parse(res.getContentText()).getRootElement().getChild('channel');
     return ch.getChildren('item').map(function (it) {
@@ -653,7 +686,7 @@ function fetchFeed_(ats, board) {
       });
   }
   if (ats === 'rss') {  // any RSS or Atom job feed (e.g. Nigerian job boards); Board = the feed's address
-    var rr = UrlFetchApp.fetch(board, { muteHttpExceptions: true });
+    var rr = feedGet_(board);
     if (rr.getResponseCode() !== 200) throw new Error(board.split('/')[2] + ' HTTP ' + rr.getResponseCode());
     var root = XmlService.parse(rr.getContentText()).getRootElement(), items = [], atom = root.getNamespace();
     var chan = root.getChild('channel');
@@ -1056,6 +1089,10 @@ function findJobs() {
     return { ats: String(co.r[1]).toLowerCase().trim(), board: String(co.r[2]).trim() };
   }), Math.max(15, 90 - (Date.now() - t0) / 1000));
   step('company job boards downloaded: ' + Object.keys(pre).length);
+  var feedsFetched = prefetchFeeds_(companies.filter(isFeed).map(function (co) {
+    return { ats: String(co.r[1]).toLowerCase().trim(), board: String(co.r[2]).trim() };
+  }));
+  step('job lists downloaded together: ' + feedsFetched);
   var statuses = [], timeUp = false;
   companies.forEach(function (co, k) {
     var c = co.r, list, ats = String(c[1]).toLowerCase().trim(), board = String(c[2]).trim();
@@ -1138,6 +1175,7 @@ function findJobs() {
     jobs.sheet.getRange(jobs.sheet.getLastRow() + 1, 1, rowsOut.length, width).setValues(rowsOut);
   }
   added = rowsOut.length;
+  FEED_CACHE = null;
   saveUndated_(newUndated);
   rememberEmployers_(hiring);
   if (!skipped) props.setProperty('FIND_OFFSET', '0');
