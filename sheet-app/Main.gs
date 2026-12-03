@@ -9,7 +9,7 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03j';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-04a';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Needs your attention', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -408,6 +408,24 @@ var STARTER_COMPANIES = [
   ['Remotive: all others', 'remotive', 'all-others', 'remotive.com'],
   ['Remotive: writing', 'remotive', 'writing', 'remotive.com'],
   ['Himalayas: latest remote jobs', 'himalayas', 'latest', 'himalayas.app'],
+  ['Himalayas: open to Nigeria (newest)', 'himalayas', 'country=NG&pages=25', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, assistant', 'himalayas', 'country=NG&q=assistant&pages=3', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, customer support', 'himalayas', 'country=NG&q=customer%20support&pages=3', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, customer success', 'himalayas', 'country=NG&q=customer%20success&pages=2', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, operations', 'himalayas', 'country=NG&q=operations&pages=3', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, coordinator', 'himalayas', 'country=NG&q=coordinator&pages=2', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, administrative', 'himalayas', 'country=NG&q=administrative&pages=2', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, project', 'himalayas', 'country=NG&q=project&pages=2', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, community', 'himalayas', 'country=NG&q=community&pages=2', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, data', 'himalayas', 'country=NG&q=data&pages=2', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, AI training', 'himalayas', 'country=NG&q=AI%20trainer&pages=2', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, finance', 'himalayas', 'country=NG&q=finance&pages=2', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, bookkeeping', 'himalayas', 'country=NG&q=bookkeeper&pages=1', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, support', 'himalayas', 'country=NG&q=support&pages=3', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, recruiting', 'himalayas', 'country=NG&q=recruiting&pages=1', 'himalayas.app'],
+  ['Himalayas: open to Nigeria, content moderation', 'himalayas', 'country=NG&q=moderator&pages=1', 'himalayas.app'],
+  ['Workable search: remote, open to Nigeria', 'workablesearch', 'location=Nigeria&workplace=remote&pages=5', 'jobs.workable.com'],
+  ['Jobicy: anywhere in the world', 'jobicy', 'geo=anywhere', 'jobicy.com'],
   ['Jobicy: latest remote jobs', 'jobicy', '100', 'jobicy.com'],
   ['Remote OK: latest remote jobs', 'remoteok', 'latest', 'remoteok.com'],
   ['We Work Remotely: customer support', 'weworkremotely', 'remote-customer-support-jobs', 'weworkremotely.com'],
@@ -427,8 +445,6 @@ var STARTER_COMPANIES = [
   ['Arbeitnow (Germany/Europe): page 2', 'arbeitnow', '2', 'arbeitnow.com'],
   // Nigerian job boards (RSS feeds: ATS = rss, Board = the feed address). Remote jobs only are kept, as everywhere.
   ['HotNigerianJobs (Nigeria)', 'rss', 'https://www.hotnigerianjobs.com/feed/', 'hotnigerianjobs.com'],
-  ['MyJobMag (Nigeria)', 'rss', 'https://www.myjobmag.com/feed', 'myjobmag.com'],
-  ['NGCareers (Nigeria)', 'rss', 'https://ngcareers.com/feed', 'ngcareers.com'],
   ['Jobs in Nigeria: Remotive search', 'remotive', 'search:nigeria', 'remotive.com'],
   // Workable's job search covers every employer that hires through Workable: all of them can be sent automatically
   ['Workable search: virtual assistant (remote)', 'workablesearch', 'query=virtual+assistant&workplace=remote', 'jobs.workable.com'],
@@ -453,12 +469,8 @@ var STARTER_COMPANIES = [
   ['Workable search: payroll (remote)', 'workablesearch', 'query=payroll&workplace=remote', 'jobs.workable.com'],
   // more remote job feeds (a feed that does not work is marked in the Status column and skipped)
   ['Jobspresso', 'rss', 'https://jobspresso.co/?feed=job_feed', 'jobspresso.co'],
-  ['Remote.co', 'rss', 'https://remote.co/remote-jobs/feed/', 'remote.co'],
   ['Remote OK: customer support', 'rss', 'https://remoteok.com/remote-customer-support-jobs.rss', 'remoteok.com'],
   ['Remote OK: non-tech', 'rss', 'https://remoteok.com/remote-non-tech-jobs.rss', 'remoteok.com'],
-  ['We Work Remotely: all jobs', 'rss', 'https://weworkremotely.com/remote-jobs.rss', 'weworkremotely.com'],
-  ['Working Nomads: admin', 'rss', 'https://www.workingnomads.com/jobsrss?category=administration', 'workingnomads.com'],
-  ['Working Nomads: customer success', 'rss', 'https://www.workingnomads.com/jobsrss?category=customer-success', 'workingnomads.com'],
   ['Himalayas: RSS', 'rss', 'https://himalayas.app/jobs/rss', 'himalayas.app']
 ];
 var AGGREGATORS = ['remotive', 'himalayas', 'jobicy', 'remoteok', 'weworkremotely', 'workingnomads', 'arbeitnow', 'rss', 'workablesearch'];
@@ -570,16 +582,26 @@ function fetchFeed_(ats, board) {
         posted: j.publication_date, salary: null, workplaceType: 'remote' };
     });
   }
-  if (ats === 'himalayas') {  // newest 500 jobs, 20 per page
-    var pages = [];
-    for (var off = 0; off < 500; off += 20) pages.push({ url: 'https://himalayas.app/jobs/api?limit=20&offset=' + off, muteHttpExceptions: true });
-    var out = [];
+  if (ats === 'himalayas') {
+    // Board "latest": the newest 500 jobs. Board "country=NG&q=...&pages=N": Himalayas' own search for jobs open to people in
+    // Nigeria (by far the richest source of Nigeria-eligible remote jobs), newest first, N pages of 20.
+    var pages = [], nigeria = /country=NG/i.test(board);
+    if (nigeria) {
+      var n = Number((board.match(/pages=(\d+)/) || [])[1] || 3), q = board.replace(/&?pages=\d+/, '');
+      for (var pg = 1; pg <= n; pg++) pages.push({ url: 'https://himalayas.app/jobs/api/search?' + q + '&sort=recent&page=' + pg, muteHttpExceptions: true });
+    } else for (var off = 0; off < 500; off += 20) pages.push({ url: 'https://himalayas.app/jobs/api?limit=20&offset=' + off, muteHttpExceptions: true });
+    var out = [], got = {};
     UrlFetchApp.fetchAll(pages).forEach(function (r) {
       if (r.getResponseCode() !== 200) return;
       (JSON.parse(r.getContentText()).jobs || []).forEach(function (j) {
+        var key = String(j.guid || j.applicationLink || j.title);
+        if (got[key]) return;
+        got[key] = true;
         var where = (j.locationRestrictions || []).map(function (x) { return typeof x === 'string' ? x : (x.name || x.country || ''); }).filter(String);
-        out.push({ id: 'hm-' + hashOf_(String(j.guid || j.applicationLink || j.title)).slice(0, 12), title: j.title, employer: j.companyName,
-          location: where.length ? 'Remote - ' + where.join(', ') : 'Remote',  // no countries listed: unclear, checked before applying
+        out.push({ id: 'hm-' + hashOf_(key).slice(0, 12), title: j.title, employer: j.companyName,
+          // Himalayas lists the countries a job is open to; none listed = open worldwide
+          location: !where.length ? (nigeria ? 'Remote - Worldwide' : 'Remote') : where.indexOf('Nigeria') >= 0 ? 'Remote - Nigeria' +
+            (where.length > 1 ? ' (one of ' + where.length + ' countries)' : '') : 'Remote - ' + where.join(', '),
           url: j.guid || j.applicationLink, apply: j.applicationLink || j.guid, text: stripHtml_(j.description || j.excerpt),
           posted: j.pubDate ? new Date(Number(j.pubDate) * (Number(j.pubDate) < 1e11 ? 1000 : 1)) : '',
           salary: usd(j.minSalary, j.maxSalary, j.currency), workplaceType: 'remote' });
@@ -648,8 +670,13 @@ function fetchFeed_(ats, board) {
     });
   }
   if (ats === 'workablesearch') {  // Workable's public job search (jobs.workable.com), one query per row
-    var wd = getJson_('https://jobs.workable.com/api/v1/jobs?' + board);
+    var wq = board.replace(/&?pages=\d+/, ''), wn = Number((board.match(/pages=(\d+)/) || [])[1] || 1);
+    var wd = getJson_('https://jobs.workable.com/api/v1/jobs?' + wq);
     var arr = wd.jobs || wd.results || wd.data || [];
+    for (var wp = 1; wp < wn && wd.nextPageToken; wp++) {  // the next pages of the same search
+      wd = getJson_('https://jobs.workable.com/api/v1/jobs?' + wq + '&pageToken=' + encodeURIComponent(wd.nextPageToken));
+      arr = arr.concat(wd.jobs || wd.results || wd.data || []);
+    }
     return arr.map(function (j) {
       var co = j.company || {}, loc = j.location || (j.locations || [])[0] || {};
       var place = typeof loc === 'string' ? loc : [loc.city, loc.subregion || loc.region, loc.countryName || loc.country].filter(String).join(', ');
@@ -1124,9 +1151,20 @@ function findJobsContinue() {
   findJobs();
 }
 
+/** Sources that stopped working (moved, removed, or hang for a minute): skipped from now on. */
+var RETIRED_SOURCES = ['rss:https://remote.co/remote-jobs/feed/', 'rss:https://www.myjobmag.com/feed', 'rss:https://ngcareers.com/feed',
+  'rss:https://www.workingnomads.com/jobsrss?category=administration', 'rss:https://www.workingnomads.com/jobsrss?category=customer-success',
+  'rss:https://weworkremotely.com/remote-jobs.rss'];
+
 /** Adds job sources that are new in this version of the code to an existing Companies tab (by ATS + board). */
 function addNewSources_() {
   var ct = table_(TAB.COMPANIES), have = {};
+  ct.rows.forEach(function (r, i) {  // retired sources: marked so the search skips them
+    if (RETIRED_SOURCES.indexOf(String(r[1]).toLowerCase().trim() + ':' + String(r[2]).trim()) >= 0 && !/^not found/.test(String(r[4]))) {
+      ct.sheet.getRange(i + 2, 5).setValue('not found (source retired: no longer works)');
+      r[4] = 'not found (source retired)';
+    }
+  });
   ct.rows.forEach(function (r) { have[String(r[1]).toLowerCase().trim() + ':' + String(r[2]).trim()] = true; });
   var add = STARTER_COMPANIES.filter(function (c) { return !have[c[1] + ':' + c[2]]; });
   add.forEach(function (c) { ct.sheet.appendRow(c.concat(['added by update'])); });
@@ -1584,7 +1622,7 @@ function prepareSelected() {
 function settings_() {
   var props = PropertiesService.getScriptProperties();
   return { auto: props.getProperty('AUTO_APPLY') !== 'off', limit: Number(props.getProperty('DAILY_LIMIT') || 8),
-    minFit: Number(props.getProperty('MIN_FIT') || 60), maxAge: Number(props.getProperty('MAX_AGE_HOURS') || 24),
+    minFit: Number(props.getProperty('MIN_FIT') || 45), maxAge: Number(props.getProperty('MAX_AGE_HOURS') || 24),
     // auto-only is OFF by default: jobs the applier can send come first (up to `limit` a day), then the best ones you send
     // yourself are prepared (up to `manual` a day, default 4)
     autoOnly: props.getProperty('AUTO_ONLY') === 'on',

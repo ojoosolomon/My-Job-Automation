@@ -153,7 +153,8 @@ function openToNigeria(location, text, workplaceType, title) {
 var SCAM_SIGNS = [
   [/\b(application|registration|processing|training|onboarding|medical|screening|form|interview|security|refundable) fees?\b/i, 'asks for a fee'],
   [/\bpay (a |the |an )?(small )?(fee|token|deposit|charge)\b|\bsend (us )?money\b|\bpay(ment)? (before|to secure|to start)\b/i, 'asks the applicant to pay'],
-  [/\b(western union|moneygram|gift cards?|bitcoin deposit|crypto deposit)\b/i, 'asks for payment by transfer service'],
+  // asks YOU to pay by a transfer service (a fraud warning such as "we will never ask for gift cards" does not count)
+  [/\b(?:pay|send|purchase|buy|deposit)\b[^.!?\n]{0,50}\b(?:western union|moneygram|gift cards?|bitcoin|crypto)\b/i, 'asks for payment by transfer service'],
   [/\b(contact|apply|message|reach) (us )?(only )?(via|on|through) (whatsapp|telegram)( only)?\b|\b(whatsapp|telegram) only\b/i, 'chat-app-only contact'],
   [/\bearn (up to )?(\$|₦|n)?\s?\d[\d,]{2,}.{0,25}\b(daily|per day|a day|weekly|per week)\b/i, '"earn a lot quickly" promise']
 ];
@@ -161,6 +162,10 @@ function scamSigns(text) {
   var t = String(text || '');
   for (var i = 0; i < SCAM_SIGNS.length; i++) {
     var m = t.match(SCAM_SIGNS[i][0]);
+    if (m && /transfer service/.test(SCAM_SIGNS[i][1])) {  // a fraud warning ("we will never ask you to buy gift cards") is not a scam
+      var sentence = t.slice(Math.max(0, t.lastIndexOf('.', m.index) + 1, t.lastIndexOf('\n', m.index) + 1), m.index + m[0].length + 80);
+      if (/\b(never|not|won't|don't|scams?|fraud|fraudulent|beware|phishing)\b/i.test(sentence)) m = null;
+    }
     if (m) return SCAM_SIGNS[i][1] + ': "' + m[0].slice(0, 60) + '"';
   }
   return '';

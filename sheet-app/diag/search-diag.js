@@ -116,7 +116,7 @@ function parseXml(text) {
   return { getRootElement: () => wrap(root.children[0] || root) };
 }
 
-const store = { MAX_AGE_HOURS: process.env.DIAG_MAX_AGE || '168', MIN_FIT: process.env.DIAG_MIN_FIT || '60', AUTO_ONLY: 'off' };
+const store = { MAX_AGE_HOURS: process.env.DIAG_MAX_AGE || '168', AUTO_ONLY: 'off' };
 const env = {
   SpreadsheetApp: { getActive: () => ss, getActiveSpreadsheet: () => ss, getUi: () => { throw new Error('no UI in the test'); },
     newDataValidation: () => new Proxy({}, { get: (t, p) => () => t }) , flush() {} },
@@ -146,7 +146,7 @@ sheets.Applications.rows.push(['App ID', 'Job ID', 'Employer', 'Title', 'Job URL
 sheets['Removed jobs'].rows.push(['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason']);
 
 // the nightly employer look-up first (it fills Companies with employers' job boards, as in the real Sheet)
-for (let i = 0; i < Number(process.env.DIAG_EMPLOYER_RUNS || 3); i++) {
+for (let i = 0; i < Number(process.env.DIAG_EMPLOYER_RUNS || 2); i++) {
   const logStart = sheets.Log.rows.length, t0 = RealDate.now();
   try { api.findEmployers_(300); } catch (e) { console.log('employer look-up error: ' + e.message); }
   console.log(`employer look-up ${i + 1}: ${((RealDate.now() - t0) / 1000).toFixed(0)} s; ` + sheets.Log.rows.slice(logStart).map(r => r[1] + ': ' + r[2]).join(' | ').slice(0, 600));
