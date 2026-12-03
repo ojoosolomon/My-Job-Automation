@@ -9,9 +9,9 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03f';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-03g';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
-  CANNOT: 'Cannot apply', PIPELINE: 'Pipeline', REMOVED: 'Removed jobs' };
+  CANNOT: 'Needs your attention', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
 var APPLIED_BEFORE_COLS = ['Employer', 'Job URL', 'Applied on'];  // applications sent before this Sheet existed
 var ANSWER_COLS = ['Question', 'Your answer', 'Waiting applications', 'First seen', 'Why this answer', 'Pattern'];
@@ -70,36 +70,96 @@ var PROFILE_FIELDS = ['full_name', 'first_name', 'last_name', 'email', 'phone', 
 // ---------------------------------------------------------------- menu & setup
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('Job Board')
-    .addItem('1. Set up (run once)', 'setup')
+  var ui = SpreadsheetApp.getUi();
+  ui.createMenu('Job Board')
     .addItem('Find jobs now', 'findJobs')
-    .addItem('Add a job from a link…', 'addJobFromLink')
-    .addItem('Find more employers', 'findEmployers')
-    .addItem('Prepare application for selected job row', 'prepareSelected')
     .addItem("Prepare today's best matches now", 'prepareNowMenu')
-    .addItem('Check inbox now', 'checkInbox')
-    .addSeparator()
-    .addItem('Auto-apply: turn on / off', 'toggleAutoApply')
-    .addItem('Set daily auto-apply target', 'setDailyLimit')
-    .addItem('Set daily apply-yourself target', 'setManualLimit')
-    .addItem('Auto-only mode: turn on / off', 'toggleAutoOnly')
-    .addItem('Set minimum fit %', 'setMinFit')
-    .addItem('Set maximum job age (hours)', 'setMaxAge')
-    .addItem('Send today\'s summary email now', 'dailySummary')
-    .addItem('Send your update now (normally Tue and Fri)', 'herUpdate')
-    .addSeparator()
-    .addItem('Remove skipped / out-of-scope jobs now', 'removeOutOfScopeMenu')
-    .addItem('Start over (clear jobs and applications)', 'startOver')
-    .addItem('Test Gemini key', 'testGemini')
-    .addItem('Connect GitHub for instant applying', 'connectGitHub')
-    .addItem('Show applier connection details', 'showApplierDetails')
-    .addItem('Check auto-apply status', 'checkApplierStatus')
+    .addItem('Add a job from a link…', 'addJobFromLink')
+    .addItem('Prepare application for selected job row', 'prepareSelected')
     .addItem('System check (what is working, what to fix)', 'systemCheck')
     .addItem('Refresh the Dashboard', 'dashboard_')
-    .addItem('Retry applications that stopped on a question', 'retryStopped')
     .addSeparator()
-    .addItem('Switch OFF this copy (after moving to another account)', 'switchOffHere')
+    .addSubMenu(ui.createMenu('Settings')
+      .addItem('Set daily auto-apply target', 'setDailyLimit')
+      .addItem('Set daily apply-yourself target', 'setManualLimit')
+      .addItem('Set maximum job age (hours)', 'setMaxAge')
+      .addItem('Set minimum fit %', 'setMinFit')
+      .addItem('Auto-apply: turn on / off', 'toggleAutoApply')
+      .addItem('Auto-only mode: turn on / off', 'toggleAutoOnly'))
+    .addSubMenu(ui.createMenu('More')
+      .addItem('1. Set up (run again after big changes)', 'setup')
+      .addItem('Check inbox now', 'checkInbox')
+      .addItem('Find more employers', 'findEmployers')
+      .addItem('Retry applications that stopped on a question', 'retryStopped')
+      .addItem('Remove skipped / out-of-scope jobs now', 'removeOutOfScopeMenu')
+      .addItem('Send today\'s summary email now', 'dailySummary')
+      .addItem('Send your update now (normally Tue and Fri)', 'herUpdate')
+      .addItem('Tidy the tabs', 'tidySheet_')
+      .addItem('Show hidden tabs', 'showSystemTabs')
+      .addItem('Test Gemini key', 'testGemini')
+      .addItem('Connect GitHub for instant applying', 'connectGitHub')
+      .addItem('Show applier connection details', 'showApplierDetails')
+      .addItem('Check auto-apply status', 'checkApplierStatus')
+      .addItem('Start over (clear jobs and applications)', 'startOver')
+      .addItem('Switch OFF this copy (after moving to another account)', 'switchOffHere'))
     .addToUi();
+}
+
+/**
+ * A clean Sheet: the tabs you use in front (Needs your attention, Applications, Jobs, Dashboard, Profile, Log); the tabs
+ * only the system uses hidden (Companies = job sites searched, Inbox, Removed jobs, Undated jobs, and Answers unless a
+ * question waits for you); leftovers removed (the old Cannot apply and Pipeline tabs, an empty Applied before, Sheet1);
+ * technical columns hidden. Runs at Set up and once after each code update.
+ */
+var FRONT_TABS = ['Needs your attention', 'Applications', 'Jobs', 'Dashboard', 'Profile', 'Log'];
+function tidySheet_() {
+  var ss = SpreadsheetApp.getActive(), removed = [];
+  var drop = function (name) { var sh = ss.getSheetByName(name); if (sh && ss.getSheets().length > 1) { ss.deleteSheet(sh); removed.push(name); } };
+  ['Cannot apply', 'Pipeline'].forEach(drop);  // replaced by "Needs your attention" and the Dashboard
+  var s1 = ss.getSheetByName('Sheet1');
+  if (s1 && s1.getLastRow() === 0) drop('Sheet1');
+  var ab = ss.getSheetByName('Applied before');
+  if (ab) {
+    var vals = ab.getLastRow() > 1 ? ab.getRange(2, 1, ab.getLastRow() - 1, Math.max(1, ab.getLastColumn())).getValues() : [];
+    if (!vals.some(function (r) { return r.some(function (v) { return String(v).trim(); }); })) drop('Applied before');
+    else try { ab.hideSheet(); } catch (e) {}
+  }
+  try { viewTabs_(); } catch (e) { log_('TIDY', 'Needs your attention tab: ' + e.message); }
+  if (!ss.getSheetByName('Dashboard')) { try { dashboard_(); } catch (e) {} }
+  [TAB.COMPANIES, TAB.INBOX, TAB.REMOVED, 'Undated jobs'].forEach(function (name) {
+    var sh = ss.getSheetByName(name); if (sh) try { sh.hideSheet(); } catch (e) {}
+  });
+  showAnswersIfNeeded_();
+  var hideCols = function (tab, names) {
+    var sh = ss.getSheetByName(tab);
+    if (!sh || sh.getLastColumn() < 1) return;
+    var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
+    names.forEach(function (n) { var c = head.indexOf(n); if (c >= 0) try { sh.hideColumns(c + 1); } catch (e) {} });
+  };
+  hideCols(TAB.JOBS, ['Description', 'Board', 'Title match', 'Job ID']);
+  hideCols(TAB.APPS, ['Package hash', 'Decision time', 'Job ID', 'Check details']);
+  FRONT_TABS.forEach(function (name, i) {
+    var sh = ss.getSheetByName(name);
+    if (!sh) return;
+    try { ss.setActiveSheet(sh); ss.moveActiveSheet(i + 1); } catch (e) {}
+  });
+  try { ss.setActiveSheet(ss.getSheetByName(FRONT_TABS[0]) || ss.getSheets()[0]); } catch (e) {}
+  log_('TIDY', 'tabs tidied' + (removed.length ? '; removed: ' + removed.join(', ') : ''));
+  return removed;
+}
+
+/** The Answers tab is shown only while a question waits for your answer. */
+function showAnswersIfNeeded_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(TAB.ANSWERS);
+  if (!sh) return;
+  try { if (pendingQuestions_()) sh.showSheet(); else sh.hideSheet(); } catch (e) {}
+}
+
+/** Menu: shows the hidden system tabs (to look, or to add a job site by hand). Tidy the tabs hides them again. */
+function showSystemTabs() {
+  [TAB.COMPANIES, TAB.INBOX, TAB.ANSWERS, TAB.REMOVED, 'Undated jobs', 'Applied before'].forEach(function (name) {
+    var sh = SpreadsheetApp.getActive().getSheetByName(name); if (sh) try { sh.showSheet(); } catch (e) {}
+  });
 }
 
 function setup() {
@@ -125,6 +185,7 @@ function setup() {
   ensureSheet_(TAB.REMOVED, REMOVED_COLS);
   ensureSheet_(TAB.LOG, ['Time', 'Event', 'Details']);
   viewTabs_();
+  try { tidySheet_(); } catch (e) { log_('TIDY_FAILED', e.message); }
 
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('GEMINI_API_KEY')) {
@@ -143,7 +204,7 @@ function setup() {
     'Model: ' + props.getProperty('GEMINI_MODEL') + '\nAuto-apply: ' + (s.auto ? 'ON' : 'OFF') + ', up to ' + s.limit + ' applications a day.');
 }
 
-/** Read-only views (formulas): every application that could not be sent with its reason, and the response pipeline. */
+/** Read-only view (a formula): every application that could not be sent automatically, with its reason and documents. */
 function viewTabs_() {
   var ss = SpreadsheetApp.getActive();
   var letter = function (name) {
@@ -158,19 +219,6 @@ function viewTabs_() {
     c('Result'), c('Job URL'), c('Resume PDF'), c('Cover letter PDF'), c('Updated')].join(', ') + ' where ' + c('Status') +
     " matches 'NEEDS YOU|APPLY YOURSELF|NOT SENT|UNCERTAIN|NEEDS YOUR CHECK|EXPIRED' order by " + c('Updated') +
     ' desc", 1), "Nothing here yet: every application so far went through.")');
-  var pipe = ss.getSheetByName(TAB.PIPELINE) || ss.insertSheet(TAB.PIPELINE);
-  pipe.getRange('A1:B1').setValues([['Stage', 'Applications']]).setFontWeight('bold');
-  var stages = [['Submitted', '=COUNTIF(Applications!' + c('Status') + ':' + c('Status') + ', "SUBMITTED")'],
-    ['Acknowledged by employer', '=COUNTIF(Applications!' + c('Response') + ':' + c('Response') + ', "RECEIVED")'],
-    ['Assessment / test', '=COUNTIF(Applications!' + c('Response') + ':' + c('Response') + ', "ASSESSMENT")'],
-    ['Invited to interview', '=COUNTIF(Applications!' + c('Response') + ':' + c('Response') + ', "INTERVIEW")'],
-    ['Offer', '=COUNTIF(Applications!' + c('Response') + ':' + c('Response') + ', "OFFER")'],
-    ['Hired / employed', '=COUNTIF(Applications!' + c('Response') + ':' + c('Response') + ', "HIRED")'],
-    ['Rejected', '=COUNTIF(Applications!' + c('Response') + ':' + c('Response') + ', "REJECTED")'],
-    ['Could not apply (see "Cannot apply")', '=COUNTIF(Applications!' + c('Status') + ':' + c('Status') +
-      ', "NEEDS YOU")+COUNTIF(Applications!' + c('Status') + ':' + c('Status') + ', "APPLY YOURSELF")+COUNTIF(Applications!' +
-      c('Status') + ':' + c('Status') + ', "NOT SENT")']];
-  pipe.getRange(2, 1, stages.length, 2).setValues(stages);
 }
 
 /**
@@ -1944,7 +1992,7 @@ function dashboard_() {
     ['SENT automatically', count(function (r) { var d = sentOn(r); return d && within(d, 1) && !mine(r); })],
     ['Sent by you', count(function (r) { var d = sentOn(r); return d && within(d, 1) && mine(r); })],
     ['Daily targets', s.limit + ' automatic + ' + s.manual + ' by you'],
-    ['Waiting for you (Cannot apply tab)', count(function (r) { return /NEEDS YOU|APPLY YOURSELF|NOT SENT|UNCERTAIN|NEEDS YOUR CHECK/.test(g(r, 'Status')); })],
+    ['Waiting for you (Needs your attention tab)', count(function (r) { return /NEEDS YOU|APPLY YOURSELF|NOT SENT|UNCERTAIN|NEEDS YOUR CHECK/.test(g(r, 'Status')); })],
     ['', ''], ['LAST 7 DAYS', ''],
     ['Jobs listed', jobs.rows.filter(function (r) { return within(r[jobs.col['Found']], 7); }).length],
     ['SENT (confirmed)', count(function (r) { return within(sentOn(r), 7); })],
@@ -2241,9 +2289,11 @@ function housekeeping() {
   if (props.getProperty('RETRIED_FOR') !== CODE_VERSION) {  // after an update, give stopped applications one more try by themselves
     props.setProperty('RETRIED_FOR', CODE_VERSION);
     seedBank_();
+    try { tidySheet_(); } catch (e) { log_('TIDY_FAILED', e.message); }
     retryStopped(true);
   }
   try { aiFillAnswers_(); } catch (e) { log_('AI_ANSWERS_FAILED', e.message); }
+  showAnswersIfNeeded_();
   retryAnswered_();
   autoSweep_();
   housekeeping_(true);

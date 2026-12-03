@@ -102,7 +102,7 @@ Two daily targets, best fit first:
 
 - **Sent automatically:** up to **8 a day** (Greenhouse, Lever, Ashby, Workable... and email applications). Change it
   with **Job Board → Set daily auto-apply target**.
-- **Prepared for you to send yourself:** **4 a day** (employer career sites, Workday...), listed in **Cannot apply**
+- **Prepared for you to send yourself:** **4 a day** (employer career sites, Workday...), listed in **Needs your attention**
   with the documents ready. Change it with **Job Board → Set daily apply-yourself target**.
 
 Each prepared application uses 2 to 4 free Gemini requests, so about 12 a day is the most one free key handles. How
@@ -165,7 +165,7 @@ answer says so honestly and gives your closest real experience.
 | NEEDS YOUR CHECK | The fact check found a claim it could not correct. Set Decision to APPROVE after checking, or REJECT |
 | UNCERTAIN | Submit was clicked but no confirmation appeared. Check your email |
 
-The **Cannot apply** tab lists every application it could not send, with the reason, links to the job and your
+The **Needs your attention** tab lists every application it could not send, with the reason, links to the job and your
 documents. The 7:30 pm email lists the same jobs with a ready answer sheet for each form. Each takes about 3 minutes:
 open the application page, upload the PDFs, copy the answers, then set **Decision → APPLIED MYSELF**.
 

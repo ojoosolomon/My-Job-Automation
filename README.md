@@ -15,7 +15,7 @@ A free job-application system that lives in a Google Sheet. It is built for a re
     rules (no invented facts, no em dashes, ATS format, `Ojo_Oluwashola_[Company]_[Role]` file names);
   - fact-checks every claim against the Source of Truth and corrects the draft automatically;
   - applies by itself to the best matches each day (full auto mode);
-  - lists every job it **cannot** apply to, with the reason, in the **Cannot apply** tab and in an evening email;
+  - lists every job it **cannot** apply to, with the reason, in the **Needs your attention** tab and in an evening email;
   - reads your Gmail and records each employer's reply: received, assessment, interview, offer, **hired**.
 - **The applier** (`applier/`, GitHub Actions) fills and submits application forms on Greenhouse, Lever, Ashby,
   Workable, BambooHR, JazzHR, Breezy and Recruitee, using your approved PDFs and your saved answers. It stops (and tells
