@@ -23,8 +23,7 @@ const store = { MIN_FIT: '0', EMPLOYERS_SEARCHED: String(Date.now()) };
 const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString();
 const gh = (id, title, loc, extra) => Object.assign({ id, title, location: { name: loc }, absolute_url: 'https://acme.example/jobs/' + id,
   content: 'Executive assistant role: calendar management and CRM records.', first_published: hoursAgo(5) }, extra || {});
-const pages = {
-  'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true&pay_transparency=true': { jobs: [
+const ghList = [
     gh(1, 'Executive Assistant', 'Remote - Worldwide', { pay_input_ranges: [{ min_cents: 2000000, max_cents: 3000000, title: 'Annual' }] }),
     gh(2, 'Virtual Assistant', 'Remote - US'),
     gh(3, 'Operations Coordinator', 'Remote', { content: 'Applicants must be authorized to work in the United States.' }),
@@ -32,7 +31,12 @@ const pages = {
     gh(5, 'Customer Support Specialist', 'Lagos, Nigeria', { content: 'This is an on-site role in our Lagos office.' }),
     gh(6, 'Virtual Assistant II', 'Remote - Worldwide', { first_published: '2023-03-01T09:00:00Z' }),
     gh(7, 'Operations Coordinator II', 'Remote - Worldwide', { first_published: hoursAgo(30) }),
-    gh(8, 'Operations Coordinator III', 'Remote - Worldwide', { first_published: undefined, updated_at: hoursAgo(1) })] },
+    gh(8, 'Operations Coordinator III', 'Remote - Worldwide', { first_published: undefined, updated_at: hoursAgo(1) })];
+// the list has titles and locations only; each job's description and pay are fetched only when needed
+const listOnly = (j) => { const x = Object.assign({}, j); delete x.content; delete x.pay_input_ranges; return x; };
+const fetchedDetails = [];
+const pages = {
+  get 'https://boards-api.greenhouse.io/v1/boards/acme/jobs'() { return { jobs: ghList.map(listOnly) }; },
   'https://remotive.com/api/remote-jobs?category=customer-support': { jobs: [
     { id: 11, url: 'https://remotive.com/remote-jobs/customer-support/cs-11', title: 'Customer Support Specialist', company_name: 'Globex',
       candidate_required_location: 'Worldwide', description: '<p>Help customers by email and chat.</p>', publication_date: hoursAgo(2) },
@@ -53,6 +57,8 @@ const undatedRows = [['Key', 'First seen']];
 const undatedSheet = { getLastRow: () => undatedRows.length, hideSheet() {}, isSheetHidden: () => true,
   getRange: (r, c, nr, nc) => ({ getValues: () => undatedRows.slice(r - 1, r - 1 + (nr || 1)).map(x => x.slice(c - 1, c - 1 + (nc || 2))),
     setValues: (v) => v.forEach((x, k) => { undatedRows[r - 1 + k] = x; }) }) };
+ghList.forEach(j => Object.defineProperty(pages, 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/' + j.id + '?pay_transparency=true',
+  { get() { fetchedDetails.push(j.id); return j; }, enumerable: true }));
 const fetch = (url) => ({ getResponseCode: () => (pages[url] || html[url]) ? 200 : 404, getHeaders: () => ({}),
   getContentText: () => pages[url] ? JSON.stringify(pages[url]) : (html[url] || '') });
 const env = {
@@ -94,6 +100,7 @@ assert(!jobs.rows.some(r => r[col('Title')] === 'Executive Assistant II'), 'skip
 assert.equal(removed.rows.length, 2, 'and remembered in the hidden Removed jobs tab');
 api.findJobs();
 assert(!jobs.rows.some(r => r[col('Title')] === 'Executive Assistant II'), 'a removed job is not listed again');
+assert(!fetchedDetails.includes(2), 'a "Remote - US" job: its description is never downloaded');
 console.log('search rules tests passed');
 // employers the boards show hiring someone in Nigeria are remembered and their job pages looked up
 assert(JSON.parse(store.DISCOVERED_EMPLOYERS || '[]').includes('Globex'), store.DISCOVERED_EMPLOYERS);
@@ -101,8 +108,9 @@ assert(!JSON.parse(store.DISCOVERED_EMPLOYERS || '[]').includes('Initech'), 'a U
 console.log('employer discovery from job boards ok');
 // a job with no posting date: the first search keeps it as a baseline (not listed); one that appears later counts as new
 assert(undatedRows.some(r => r[1] === 'baseline'), 'undated jobs found at the first search are the baseline');
-pages['https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true&pay_transparency=true'].jobs.push(
-  gh(9, 'Virtual Assistant III', 'Remote - Worldwide', { first_published: undefined }));
+const j9 = gh(9, 'Virtual Assistant III', 'Remote - Worldwide', { first_published: undefined });
+ghList.push(j9);
+Object.defineProperty(pages, 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/9?pay_transparency=true', { get() { return j9; } });
 companies.rows.forEach(r => { if (r[2] === 'acme') r[4] = 'ok: 8 open jobs'; });
 api.findJobs();
 assert(jobs.rows.some(r => r[col('Title')] === 'Virtual Assistant III'), 'a new undated job is listed');

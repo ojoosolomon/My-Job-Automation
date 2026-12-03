@@ -9,7 +9,7 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-03g';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-03h';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Needs your attention', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -471,7 +471,8 @@ function stripHtml_(html) {
 
 function boardUrl_(ats, board) {
   return {
-    greenhouse: 'https://boards-api.greenhouse.io/v1/boards/' + board + '/jobs?content=true&pay_transparency=true',
+    // titles and locations only (small and fast); a job's description is fetched only if it could be yours
+    greenhouse: 'https://boards-api.greenhouse.io/v1/boards/' + board + '/jobs',
     lever: 'https://api.lever.co/v0/postings/' + board + '?mode=json',
     ashby: 'https://api.ashbyhq.com/posting-api/job-board/' + board + '?includeCompensation=true',
     workable: 'https://apply.workable.com/api/v1/widget/accounts/' + board + '?details=true'
@@ -503,11 +504,26 @@ function fetchBoard_(ats, board, prefetched) {
   var d = JSON.parse(res.getContentText());
   if (ats === 'greenhouse') return (d.jobs || []).map(function (j) {
     // many employers list their own careers page; every Greenhouse job also has the hosted form the applier can fill
-    var pay = (j.pay_input_ranges || [])[0];
-    return { id: 'gh-' + j.id, title: j.title, location: (j.location || {}).name, url: j.absolute_url,
+    var job = { id: 'gh-' + j.id, title: j.title, location: (j.location || {}).name, url: j.absolute_url,
       apply: 'https://boards.greenhouse.io/embed/job_app?for=' + board + '&token=' + j.id, text: null,
-      lazyText: function () { return stripHtml_(j.content); },  // cleaned only if the title matches (saves minutes)
-      posted: j.first_published || '', salary: pay ? { min: pay.min_cents / 100, max: pay.max_cents / 100, interval: pay.title } : null };
+      posted: j.first_published || '', salary: null };
+    job.lazyText = function () {  // the description and pay, fetched only for a job in your roles whose location could fit
+      var c = j.content;
+      if (!c) {
+        try {
+          var r = UrlFetchApp.fetch('https://boards-api.greenhouse.io/v1/boards/' + board + '/jobs/' + j.id + '?pay_transparency=true',
+            { muteHttpExceptions: true });
+          if (r.getResponseCode() === 200) {
+            var dj = JSON.parse(r.getContentText()), pay = (dj.pay_input_ranges || [])[0];
+            c = dj.content;
+            if (!job.posted && dj.first_published) job.posted = dj.first_published;
+            if (pay) job.salary = { min: pay.min_cents / 100, max: pay.max_cents / 100, interval: pay.title };
+          }
+        } catch (e) { /* no description: judged on title and location */ }
+      }
+      return stripHtml_(c || '');
+    };
+    return job;
   });
   if (ats === 'workable') return (d.jobs || []).map(function (j) {
     var place = [j.city, j.state, j.country].filter(String).join(', ');
@@ -968,9 +984,13 @@ function findEmployers_(seconds) {
 function findJobs() {
   var t0 = Date.now();  // Apps Script stops a run after 6 minutes: everything below is budgeted to finish by about 4.5
   PropertiesService.getScriptProperties().setProperty('LAST_FIND_START', String(t0));  // a run stopped by Google shows in System check
+  // progress lines (FIND_STEP): written as it goes, so even a run Google stops shows where the time went
+  var step = function (what) { var m = Math.round((Date.now() - t0) / 1000) + ' s: ' + what; console.log(m); try { log_('FIND_STEP', m); } catch (e) {} };
+  step('search started');
   ensureColumns_(TAB.JOBS, JOB_COLS);
   removeLowFitJobs_(settings_().minFit);  // first, so a removed job can come back if it qualifies later
   removeOldJobs_(settings_().maxAge);
+  step('Jobs tab cleaned');
   var p = profile_();  // (re-checks and clean-up run in the 15-minute preparing runs, not here)
   var jobs = table_(TAB.JOBS);
   var seen = {};
@@ -984,7 +1004,8 @@ function findJobs() {
   var companies = [];
   ct.rows.forEach(function (r, i) { if (r[0] && r[1] && r[2] && !/^not found/.test(r[4])) companies.push({ r: r, row: i + 2 }); });
   var added = 0, matched = 0, already = 0, lowFit = 0, elsewhere = 0, lowPay = 0, errors = [], minFit = settings_().minFit;
-  var undated = undatedJobs_(), newUndated = [], baselineAll = undated.__empty;
+  var undated = undatedJobs_(), newUndated = [], baselineAll = undated.__empty, lazyFetched = 0;
+  step('lists loaded: ' + companies.length + ' sources, ' + Object.keys(undated).length + ' undated jobs remembered');
   var hiring = [], start = t0, resolved = 0, notOpen = {}, tooOld = 0, scams = 0, maxAge = settings_().maxAge, notAuto = 0, autoOnly = settings_().autoOnly;
   jobs.rows.forEach(function (r) { seen[seenKey_(r[jobs.col['Employer']], r[jobs.col['Title']])] = true; });
   // the job boards are searched in turn: a run that hits the time limit carries on from there next time
@@ -993,6 +1014,7 @@ function findJobs() {
   var pre = prefetchBoards_(companies.map(function (co) {
     return { ats: String(co.r[1]).toLowerCase().trim(), board: String(co.r[2]).trim() };
   }), Math.max(20, 150 - (Date.now() - t0) / 1000));
+  step('company job boards downloaded: ' + Object.keys(pre).length);
   var statuses = [], timeUp = false;
   companies.forEach(function (co, k) {
     var c = co.r, list, ats = String(c[1]).toLowerCase().trim(), board = String(c[2]).trim();
@@ -1001,6 +1023,7 @@ function findJobs() {
       skipped++;
       return;
     }
+    if (k && k % 40 === 0) step(k + ' of ' + companies.length + ' sources searched; ' + added + ' new so far');
     try { list = fetchBoard_(ats, board, pre); } catch (e) {
       errors.push(String(e.message));
       if (/HTTP 404/.test(e.message)) statuses.push([co.row, 'not found (board moved or renamed)']);
@@ -1016,7 +1039,13 @@ function findJobs() {
       if (feed && j.employer && j.employer !== c[0] && openToNigeria(j.location, j.text, j.workplaceType, j.title).ok === 'yes') hiring.push(j.employer);
       var tm = matchTitle(j.title, p.titles);
       if (tm.match === 'none') return;
-      if (typeof j.text !== 'string') j.text = j.lazyText ? j.lazyText() : '';
+      if (typeof j.text !== 'string') {  // description not loaded yet: rule out by location first, so it is fetched rarely
+        var pre = openToNigeria(j.location, '', j.workplaceType, j.title);
+        if (pre.ok === 'no' && !/^Not a remote job$/.test(pre.why)) { elsewhere++; notOpen[pre.why.split(':')[0]] = (notOpen[pre.why.split(':')[0]] || 0) + 1; return; }
+        if (Date.now() - t0 > 240e3) return;  // no time left to fetch descriptions: the next search sees it again
+        j.text = j.lazyText ? j.lazyText() : '';
+        lazyFetched++;
+      }
       var open = openToNigeria(j.location, j.text, j.workplaceType, j.title);  // only jobs that hire someone living in Nigeria
       if (open.ok === 'no') { elsewhere++; notOpen[open.why.split(':')[0]] = (notOpen[open.why.split(':')[0]] || 0) + 1; return; }
       var when = postedDate(j.posted);
@@ -1054,6 +1083,7 @@ function findJobs() {
   if (!skipped) props.setProperty('FIND_OFFSET', '0');
   else errors.push(skipped + ' source(s) left for the next run (time limit)');
   sortJobsByFit_();
+  step('sources searched: ' + (companies.length - skipped) + ' of ' + companies.length + '; descriptions fetched: ' + lazyFetched + '; saving');
   // the sources' statuses in one write (one cell at a time took a minute with 300+ sources)
   statuses.forEach(function (x) { ct.rows[x[0] - 2][4] = x[1]; });
   if (statuses.length) ct.sheet.getRange(2, 5, ct.rows.length, 1).setValues(ct.rows.map(function (r) { return [r[4]]; }));
@@ -1186,7 +1216,7 @@ function removeOldJobs_(hours) {
   if (col === undefined) return 0;
   for (var i = jobs.rows.length - 1; i >= 0; i--) {
     var r = jobs.rows[i];
-    if (r[jobs.col['Status']] === 'NEW' && !postedWithin(r[col], hours)) { jobs.sheet.deleteRow(i + 2); n++; }
+    if (n < 40 && r[jobs.col['Status']] === 'NEW' && !postedWithin(r[col], hours)) { jobs.sheet.deleteRow(i + 2); n++; }  // 40 a run at most
   }
   if (n) log_('OLD_JOBS_REMOVED', n + ' job(s) posted more than ' + hours + ' hours ago removed from Jobs');
   return n;
@@ -1199,7 +1229,7 @@ function removeLowFitJobs_(minFit) {
   for (var i = jobs.rows.length - 1; i >= 0; i--) {
     var r = jobs.rows[i], st = String(r[jobs.col['Status']]);
     var score = r[col] === '' ? -1 : Number(r[col]);
-    if ((st === 'NEW' || /^SKIPPED — fit/.test(st)) && score < minFit) { jobs.sheet.deleteRow(i + 2); n++; }
+    if (n < 40 && (st === 'NEW' || /^SKIPPED — fit/.test(st)) && score < minFit) { jobs.sheet.deleteRow(i + 2); n++; }  // 40 a run at most
   }
   if (n) log_('LOW_FIT_REMOVED', n + ' job(s) below ' + minFit + '% removed from Jobs');
   return n;
