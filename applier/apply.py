@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -185,8 +186,9 @@ def pick_option(options: list[str], value) -> int | None:
         if len(hits) == 1:
             return hits[0]
         return None
-    if re.fullmatch(r"\d+(\.\d+)?", v):  # years of experience against ranges
-        n = float(v)
+    lead = re.match(r"(\d+(?:\.\d+)?)\s*\+?\s*(years?|yrs?)?$", v)
+    if lead:  # years of experience ("7", "7+ years") against ranges
+        n = float(lead.group(1))
         for i, o in real:
             r = _range(o)
             if r and r[0] <= n <= r[1]:
@@ -260,6 +262,11 @@ def with_place(ident: dict) -> dict:
 YES_NO_QUESTION = re.compile(r"^(do|does|are|is|have|has|will|would|can|could|did|were|was|may|should|if)\b", re.I)
 
 
+def is_yes_no(l: str) -> bool:
+    """Any sentence of the label asks a yes/no question."""
+    return any(YES_NO_QUESTION.match(x.strip(" \"'(")) for x in re.split(r"(?<=[.?!:])\s+|\n", l))
+
+
 def work_authorized(l: str, a: dict, ident: dict):
     """Yes for the Profile's countries (work_authorized_countries, default your country), No for any other country the
     question names, and the Profile's general answer (work_authorized) when it names none."""
@@ -303,9 +310,12 @@ def value_for(label: str, job: dict) -> tuple[str, list]:
         except re.error:
             continue
         if hit and val:
-            if norm(val) in ("yes", "no") and not (YES_NO_QUESTION.match(l) or len(l) < 50):
+            if norm(val) in ("yes", "no") and not (is_yes_no(l) or len(l) < 50):
                 continue
             return "text", [val]
+    # a follow-up box that only applies after a "yes" ("If yes, please give the dates...") that the form still requires: N/A
+    if re.match(r"(if (yes|so)\b|if you answered (\"|“)?yes|if applicable\b)", l):
+        return T("N/A")
     if re.search(r"resume|\bcv\b", l) and not re.search(r"how|why", l):
         return "resume", []
     if "cover letter" in l and not re.search(r"why|interest", l):
@@ -332,6 +342,16 @@ def value_for(label: str, job: dict) -> tuple[str, list]:
     if re.search(r"authori[sz](ed|ation) to work|work authori[sz]ation|right to work|legally (able|eligible|permitted|authori[sz]ed) to work|"
                  r"(eligible|permitted|able) to work (in|for)|legally work|eligible for employment", l):
         return T(work_authorized(l, a, ident))
+    # "The salary range is $X - $Y... Do you acknowledge that this range aligns with your expectations?" → Yes when it reaches
+    # your minimum (none set: Yes)
+    if re.search(r"salary|compensation|pay range|base pay", l) and re.search(r"\$\s?\d", l) and \
+            re.search(r"acknowledge|agree|align|comfortable|okay|\bok\b|accept|work for you|meet your", l) and is_yes_no(l):
+        amounts = [float(x.replace(",", "")) * (1000 if k.lower() == "k" else 1)
+                   for x, k in re.findall(r"\$\s?(\d[\d,]*(?:\.\d+)?)\s*([kK]?)", l)]
+        low = re.findall(r"\d[\d,]*", str(a.get("salary_min") or ""))
+        floor = float(low[0].replace(",", "")) if low else 0
+        floor = floor * 1000 if 0 < floor < 1000 else floor
+        return T("Yes" if not amounts or max(amounts) >= floor or max(amounts) < 1000 else "No")
     # "Do you acknowledge / understand / agree to ... (listed on this posting)?" → you accept the posting's stated terms
     if re.search(r"^(do you|please|i|can you|will you) (acknowledge|understand|confirm|agree|accept|certify|attest|have read)", l) \
             and not re.search(r"reloc|sponsor|salary|compensation", l):
@@ -361,8 +381,11 @@ def value_for(label: str, job: dict) -> tuple[str, list]:
         return T(ident.get("first_name"))
     if re.search(r"last name|family name|surname", l):
         return T(ident.get("last_name"))
-    if re.search(r"middle", l):
-        return "unknown", []
+    if re.search(r"middle", l):  # Profile → middle_name; "none" there means you have none: "N/A" where a form insists
+        mid = a.get("middle_name") or ident.get("middle_name")
+        if re.fullmatch(r"(none|no|n/?a|-)", str(mid or "").strip(), re.I):
+            return T("N/A")
+        return T(mid)
     if re.fullmatch(r"(your )?(full |legal |full legal )?name", l) or re.search(r"full (legal )?name|legal name", l):
         return T(ident.get("full_name"))
     short = len(l) <= 60
@@ -429,13 +452,17 @@ def value_for(label: str, job: dict) -> tuple[str, list]:
     if re.search(r"salary|compensation|pay (range|expectation)|desired pay|(hourly|pay) rate", l):
         return T(a.get("desired_salary") or "Negotiable", "Open", "Flexible")
     # total experience only: "years of experience with Salesforce" is a skill question your CV must answer, so not guessed
-    if re.search(r"(total|professional|relevant|overall|work|healthcare|compliance) (years of )?experience", l) or \
-            re.fullmatch(r"(how many )?years of (professional |relevant |total |work )?experience( do you have)?\??", l):
+    # ("...professional experience managing content in SharePoint?" is a SharePoint question: the AI answers it from your CV)
+    tail = (re.search(r"experience(.*)$", l) or re.match(r"(.*)", "")).group(1).strip(" ?.*:")
+    general = len(tail) <= 20 or re.match(r"(do you have|you have|in total|overall)\b", tail)
+    if general and (re.search(r"(total|professional|relevant|overall|work) (years of )?experience", l) or
+                    re.fullmatch(r"(how many )?years of (professional |relevant |total |work )?experience( do you have)?\??", l)):
         return T(a.get("years_experience"))
     if re.search(r"highest (level of )?(education|degree)|education level|level of education|degree level", l):
         return T(a.get("highest_degree"), "Bachelor's Degree", "Bachelor's", "Bachelors", "Bachelor")
     if re.search(r"\b(school|university|college|institution)\b", l):
-        return T(a.get("school"))
+        school = a.get("school")
+        return T(school, school.split(",")[0].strip() if school and "," in school else None)
     if re.search(r"discipline|major|field of study|area of study", l):
         return T(a.get("field_of_study"))
     if re.search(r"^degree|degree( obtained| type)?$", l):
@@ -517,6 +544,23 @@ REQUIRED_NEAR_JS = r"""e => {
     if (l && /[*✱]\s*$/.test((l.innerText || '').trim())) return true;
   }
   return false;
+}"""
+
+
+# What an upload field is for, from its id/name/aria label and the question around it ("Resume/CV" above an "Attach" button).
+FILE_PURPOSE_JS = r"""e => {
+  const own = [e.id, e.name, e.getAttribute('aria-label'), e.getAttribute('data-qa')].join(' ');
+  const test = t => /cover/i.test(t) ? 'cover' : /resume|\bcv\b|curriculum/i.test(t) ? 'resume' : '';
+  let r = test(own);
+  if (r) return r;
+  let a = e.parentElement;
+  for (let i = 0; a && i < 6; i++, a = a.parentElement) {
+    if (a.querySelectorAll('input[type=file]').length > 1) break;  // reached a box holding both uploads
+    const l = a.querySelector('label, legend, [class*=label i], [id*=label i], h3, h4');
+    r = test(l ? l.innerText : '') || test(a.getAttribute('aria-label') || '') || test(a.id || '');
+    if (r) return r;
+  }
+  return '';
 }"""
 
 
@@ -687,8 +731,12 @@ def fill_field(page, el, job: dict, files: dict, done_groups: set, log: dict | N
 
     up = log.setdefault("uploaded", set())
     # Greenhouse's newer forms label the CV upload just "Attach": a generic upload is the CV first, then the cover letter
-    if typ == "file" and kind not in ("resume", "cover") and GENERIC_UPLOAD.match(norm(label)):
-        kind = "resume" if "resume" not in up else "cover" if "cover" not in up else kind
+    if typ == "file" and kind not in ("resume", "cover"):
+        which = el.evaluate(FILE_PURPOSE_JS)  # "Resume/CV" written above an "Attach" button
+        if which in ("resume", "cover") and which not in up:
+            kind = which
+        elif GENERIC_UPLOAD.match(norm(label)) or which == "":
+            kind = "resume" if "resume" not in up else "cover" if "cover" not in up else kind
     if kind == "resume":
         if typ == "file":
             el.set_input_files(str(files["resume"]))
@@ -752,6 +800,8 @@ def fill_field(page, el, job: dict, files: dict, done_groups: set, log: dict | N
         if typ in ("radio", "checkbox"):
             texts = [m.evaluate(LABEL_JS) for m in members]
             i = pick_any(texts, values)
+            if i is None and typ == "checkbox" and len(members) == 1 and clean(option) != q:
+                return None  # one box of a list whose boxes have their own names: not ticked when it isn't yours
             if i is None:
                 return None if not required else need(f"{q} (your answer \"{values[0]}\" is not one of: {' / '.join(texts)[:150]})")
             members[i].check(force=True)
@@ -833,6 +883,7 @@ def submit(job: dict, files: dict, evidence: Path, timeout_s: float = 60, headle
     ask(questions) -> {question: answer}: CV-based answers from the Sheet for questions your Profile doesn't cover.
     sheet_out receives the answer sheet (every question and the answer given), so you can finish any form yourself fast."""
     log = {"filled": [], "needs": {}}
+    deadline = time.monotonic() + float(os.environ.get("APP_BUDGET_S", 480))  # one form never holds up the whole run
     if sheet_out is not None:
         sheet_out.append(log)
     job = {**job, "answers": {**(job.get("answers") or {}), "custom": list((job.get("answers") or {}).get("custom") or [])}}
@@ -852,8 +903,11 @@ def submit(job: dict, files: dict, evidence: Path, timeout_s: float = 60, headle
         browser = p.chromium.launch(headless=headless, executable_path=exe)
         try:
             page = browser.new_page()
-            page.set_default_timeout(15000)
-            page.route("**/*", lambda r: r.abort() if r.request.is_navigation_request() and not allowed(r.request.url) else r.continue_())
+            page.set_default_timeout(10000)
+            # Never let the page itself go to another site, but let frames inside it load: Google's reCAPTCHA runs in a frame,
+            # and without it the employer's site refuses the application (it looked like a "hidden CAPTCHA" stop).
+            page.route("**/*", lambda r: r.abort() if (r.request.is_navigation_request() and r.request.frame == page.main_frame
+                                                       and not allowed(r.request.url)) else r.continue_())
             resp = page.goto(url, timeout=30000, wait_until="domcontentloaded")
             # the application address can change (or be built wrongly): try the job posting and the site's other form addresses
             for alt in [u for u in alternate_urls(job, url) if allowed(u)]:
@@ -879,6 +933,8 @@ def submit(job: dict, files: dict, evidence: Path, timeout_s: float = 60, headle
             def fill_all(only=None, force=None):
                 found, done_groups = [], set()
                 for el in page.locator(fields_in(scope)).all():
+                    if time.monotonic() > deadline:
+                        raise BudgetExceeded()
                     try:
                         trouble = fill_field(page, el, job, files, done_groups, log, only, force)
                     except Exception:  # noqa: BLE001  (a field that can't be operated must not stop the others)
@@ -1010,6 +1066,11 @@ def submit(job: dict, files: dict, evidence: Path, timeout_s: float = 60, headle
             shot(page, evidence, "confirmation")
             m = CONFIRM.search(page.inner_text("body"))
             return "SUBMITTED", f"Confirmation shown: \"{m.group(0) if m else 'thank-you page'}\""
+        except BudgetExceeded:
+            if clicked:
+                return "UNCERTAIN", "The site was very slow after the final click; not retried. Check your email for a confirmation."
+            shot(page, evidence, "too_slow")
+            return "NOT_SENT", "The form took over 8 minutes to fill (very slow site), so it was stopped. Nothing was sent."
         except Exception as e:  # noqa: BLE001
             if clicked:
                 return "UNCERTAIN", (f"Error after the final click ({type(e).__name__}: {str(e).splitlines()[0][:120]}); not retried. "
@@ -1017,6 +1078,10 @@ def submit(job: dict, files: dict, evidence: Path, timeout_s: float = 60, headle
             return "NOT_SENT", f"Error before submitting ({type(e).__name__}); nothing was sent."
         finally:
             browser.close()
+
+
+class BudgetExceeded(Exception):
+    pass
 
 
 def call(client: httpx.Client, url: str, secret: str, **body) -> dict:
@@ -1036,7 +1101,11 @@ def main() -> int:
         return 1
     items = data.get("items", [])
     print(f"{len(items)} approved application(s) waiting")
+    started, run_budget = time.monotonic(), float(os.environ.get("RUN_BUDGET_S", 2100))
     for it in items:
+        if time.monotonic() - started > run_budget:
+            print("Time budget for this run used; the rest wait for the next run.")
+            break
         claim = call(c, url, secret, action="claim", app_id=it["app_id"], hash=it["hash"])
         if not claim.get("ok"):
             print(it["app_id"], "skipped:", claim.get("reason"))
