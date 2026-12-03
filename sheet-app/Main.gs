@@ -9,7 +9,7 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-04c';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-04d';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Needs your attention', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -760,6 +760,8 @@ function resolveApply_(url, text) {
   };
   var direct = found(url);
   if (direct) return direct;
+  // sites behind Cloudflare's robot check (Himalayas, We Work Remotely): nothing can be read there, so no time is spent
+  if (/^https?:\/\/([^\/]*\.)?(himalayas\.app|weworkremotely\.com)\//i.test(String(url))) return { apply: url, ats: 'other', board: '' };
   var first = openPage_(url);
   if (first.hit) return first.hit;
   // the page's own links, including those hidden in its code (JSON writes "https:\/\/..." with escaped slashes)
