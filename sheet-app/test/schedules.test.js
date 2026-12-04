@@ -13,7 +13,7 @@ const env = {
 const api = new Function(...Object.keys(env), src + '\nreturn { installTriggers_ };')(...Object.values(env));
 api.installTriggers_();
 const by = (fn) => made.filter(t => t.fn === fn);
-assert.equal(by('prepareNew')[0].every, '15m');
+assert.equal(by('prepareNew')[0].every, '10m');
 assert.equal(by('findJobs')[0].every, '4h');
 assert.equal(by('nightlyEmployers')[0].at, 2);
 assert.equal(by('housekeeping').length, 0, 'housekeeping now runs inside prepareNew');

@@ -62,13 +62,13 @@ ghList.forEach(j => Object.defineProperty(pages, 'https://boards-api.greenhouse.
 const fetch = (url) => ({ getResponseCode: () => (pages[url] || html[url]) ? 200 : 404, getHeaders: () => ({}),
   getContentText: () => pages[url] ? JSON.stringify(pages[url]) : (html[url] || '') });
 const env = {
-  SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => ({ Jobs: jobs, Companies: companies, Profile: profile, Log: log, Applications: apps, 'Removed jobs': removed, 'Undated jobs': undatedSheet })[n] }) },
+  SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => ({ Jobs: jobs, 'Job pool': jobs, Companies: companies, Profile: profile, Log: log, Applications: apps, 'Removed jobs': removed, 'Undated jobs': undatedSheet })[n] }) },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => store[k] || null, setProperty: (k, v) => { store[k] = v; } }) },
   UrlFetchApp: { fetch, fetchAll: (reqs) => reqs.map(r => fetch(r.url)) },
   Utilities: { computeDigest: (a, t) => Array.from(Buffer.from(String(t)).slice(-32)), DigestAlgorithm: {}, Charset: {}, formatDate: () => '2026-10-28' },
   Session: { getScriptTimeZone: () => 'UTC' }, DriveApp: {}, MailApp: {}, LockService: {}, ContentService: {}, XmlService: {}
 };
-const api = new Function(...Object.keys(env), src + '\nreturn { findJobs, removeOutOfScope_ };')(...Object.values(env));
+const api = new Function(...Object.keys(env), src + '\nreturn { findJobs: findJobsRun_, removeOutOfScope_ };')(...Object.values(env));
 const added = api.findJobs();
 const col = (n) => JOB.indexOf(n);
 const got = jobs.rows.slice(1).map(r => ({ title: r[col('Title')], employer: r[col('Employer')], open: r[col('Open to Nigeria')],

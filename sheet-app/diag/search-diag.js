@@ -138,7 +138,7 @@ const env = {
   MailApp: { sendEmail() {}, getRemainingDailyQuota: () => 100 }, GmailApp: {}, DriveApp: {}, ContentService: {}, HtmlService: {},
   console: { log() {}, error() {}, warn() {} }, Date: VDate,
 };
-const api = new Function(...Object.keys(env), src + '\nreturn { findJobs: findJobs, findEmployers_: findEmployers_, ensureSheet_: ensureSheet_, JOB_COLS: JOB_COLS, COMPANY_COLS: COMPANY_COLS, TAB: TAB };')(...Object.values(env));
+const api = new Function(...Object.keys(env), src + '\nreturn { findJobs: findJobsRun_, findEmployers_: findEmployers_, ensureSheet_: ensureSheet_, JOB_COLS: JOB_COLS, COMPANY_COLS: COMPANY_COLS, TAB: TAB };')(...Object.values(env));
 api.ensureSheet_(api.TAB.JOBS, api.JOB_COLS);
 api.ensureSheet_(api.TAB.COMPANIES, api.COMPANY_COLS);
 ['Applications', 'Removed jobs'].forEach(n => { sheets[n] = makeSheet(n); });
@@ -169,8 +169,8 @@ for (let i = 0; i < runs; i++) {
   if (store.FIND_OFFSET === '0' && !/left for the next run/.test(sheets.Log.rows.slice(logStart).map(r => r[2]).join(' '))) { console.log('  (all sources searched)'); break; }
 }
 console.log('\nSheet calls: ' + JSON.stringify(ops));
-const J = sheets.Jobs.rows, h = J[0], c = (n) => h.indexOf(n);
-console.log(`\n=== Jobs listed: ${J.length - 1}`);
+const J = (sheets['Job pool'] || sheets.Jobs).rows, h = J[0], c = (n) => h.indexOf(n);
+console.log(`\n=== Jobs in the pool: ${J.length - 1}`);
 J.slice(1).forEach(r => console.log(`  ${r[c('Fit score')]}% | ${r[c('Employer')]} | ${r[c('Title')]} | ${r[c('Location')]} | open: ${r[c('Open to Nigeria')]} | ${r[c('ATS')]} | posted ${String(r[c('Posted')]).slice(0, 16)} | ${r[c('Source')]} | ${r[c('Apply URL')]}`));
 const C = sheets.Companies.rows;
 const bad = C.slice(1).filter(r => /not found|HTTP|error/i.test(String(r[4])));

@@ -9,7 +9,7 @@
  */
 
 var COMPANY_COLS = ['Name', 'ATS', 'Board', 'Domain', 'Status'];
-var CODE_VERSION = '2026-12-04e';  // the web app reports this, so the Sheet can tell when its deployment is out of date
+var CODE_VERSION = '2026-12-04f';  // the web app reports this, so the Sheet can tell when its deployment is out of date
 var TAB = { PROFILE: 'Profile', COMPANIES: 'Companies', JOBS: 'Jobs', APPS: 'Applications', INBOX: 'Inbox', LOG: 'Log', ANSWERS: 'Answers',
   CANNOT: 'Needs your attention', REMOVED: 'Removed jobs' };
 var REMOVED_COLS = ['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason'];  // so removed jobs never come back
@@ -126,7 +126,7 @@ function tidySheet_() {
   }
   try { viewTabs_(); } catch (e) { log_('TIDY', 'Needs your attention tab: ' + e.message); }
   if (!ss.getSheetByName('Dashboard')) { try { dashboard_(); } catch (e) {} }
-  [TAB.COMPANIES, TAB.INBOX, TAB.REMOVED, 'Undated jobs'].forEach(function (name) {
+  [TAB.COMPANIES, TAB.INBOX, TAB.REMOVED, 'Undated jobs', 'Job pool'].forEach(function (name) {
     var sh = ss.getSheetByName(name); if (sh) try { sh.hideSheet(); } catch (e) {}
   });
   showAnswersIfNeeded_();
@@ -223,15 +223,15 @@ function viewTabs_() {
 
 /**
  * The schedules. Google gives a free account about 90 minutes of running time a day, so: searching every 4 hours, preparing
- * and sending every 15 minutes (it stops quickly when there is nothing to do), new employers looked up once a night.
+ * and sending every 10 minutes (pull the best job from the pool, prepare, send, next) (it stops quickly when there is nothing to do), new employers looked up once a night.
  * Changing them here updates every Sheet by itself (prepareNew re-installs them when TRIGGERS_VERSION differs).
  */
-var TRIGGERS_VERSION = '2026-12-03';
+var TRIGGERS_VERSION = '2026-12-04';
 function installTriggers_() {
   var ss = SpreadsheetApp.getActive();
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('findJobs').timeBased().everyHours(4).create();
-  ScriptApp.newTrigger('prepareNew').timeBased().everyMinutes(15).create();  // prepare, send, tidy (housekeeping included)
+  ScriptApp.newTrigger('prepareNew').timeBased().everyMinutes(10).create();  // the pipeline: pull, prepare, send, next
   ScriptApp.newTrigger('checkInbox').timeBased().everyHours(1).create();
   ScriptApp.newTrigger('nightlyEmployers').timeBased().atHour(2).everyDays(1).create();
   ScriptApp.newTrigger('onEditInstalled').forSpreadsheet(ss).onEdit().create();
@@ -239,7 +239,7 @@ function installTriggers_() {
   ScriptApp.newTrigger('herUpdate').timeBased().onWeekDay(ScriptApp.WeekDay.TUESDAY).atHour(9).create();  // your updates:
   ScriptApp.newTrigger('herUpdate').timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY).atHour(9).create();   // Tue and Fri
   PropertiesService.getScriptProperties().setProperty('TRIGGERS_VERSION', TRIGGERS_VERSION);
-  log_('SCHEDULES', 'search every 4 h, prepare and send every 15 min, inbox hourly, new employers nightly');
+  log_('SCHEDULES', 'search every 4 h (then straight into preparing), the pipeline every 10 min, inbox hourly, new employers nightly');
 }
 
 /** Nightly: look up the job pages of new employers (up to 5 minutes), so daytime minutes go to preparing and sending. */
@@ -1053,7 +1053,17 @@ function findEmployers_(seconds) {
   return added;
 }
 
+/**
+ * Search, then straight away work through what it found: the best job is pulled from the pool into Jobs, its documents
+ * prepared and the application sent (or flagged for you), then the next one, until the run's time is used.
+ */
 function findJobs() {
+  var t0 = Date.now(), added = findJobsRun_();
+  try { if (Date.now() - t0 < 150e3) pipeline_({ start: t0, afterSearch: true }); } catch (e) { log_('PIPELINE_FAILED', e.message); }
+  return added;
+}
+
+function findJobsRun_() {
   var t0 = Date.now();  // Apps Script stops a run after 6 minutes: everything below is budgeted to finish by about 4.5
   PropertiesService.getScriptProperties().setProperty('LAST_FIND_START', String(t0));  // a run stopped by Google shows in System check
   // progress lines (FIND_STEP): written as it goes, so even a run Google stops shows where the time went
@@ -1063,10 +1073,13 @@ function findJobs() {
   removeLowFitJobs_(settings_().minFit);  // first, so a removed job can come back if it qualifies later
   removeOldJobs_(settings_().maxAge);
   step('Jobs tab cleaned');
-  var p = profile_();  // (re-checks and clean-up run in the 15-minute preparing runs, not here)
+  var p = profile_();  // (re-checks and clean-up run in the 10-minute pipeline runs, not here)
   var jobs = table_(TAB.JOBS);
+  prunePool_(settings_().maxAge);
+  var pool = poolTable_();  // matches wait here; the pipeline pulls them into Jobs one at a time, best first
   var seen = {};
   jobs.rows.forEach(function (r) { seen[r[jobs.col['Job URL']]] = true; });
+  pool.rows.forEach(function (r) { seen[r[pool.col['Job URL']]] = true; seen[seenKey_(r[pool.col['Employer']], r[pool.col['Title']])] = true; });
   sentBefore_().forEach(function (x) { seen[x.url] = true; });  // applied to before a "Start over": never again
   removedJobs_().forEach(function (x) { seen[x] = true; });  // removed as out of scope: never listed again
   ensureColumns_(TAB.COMPANIES, COMPANY_COLS);
@@ -1087,8 +1100,10 @@ function findJobs() {
   companies = companies.filter(function (co) { return !isFeed(co); }).concat(companies.filter(isFeed));
   // a job listed earlier from a job list (no form the applier can fill), found now on the employer's own board: upgraded
   var upgradable = {}, upgraded = 0, pending = [];
-  jobs.rows.forEach(function (r, i) {
-    if (r[jobs.col['Status']] === 'NEW' && String(r[jobs.col['ATS']]) === 'other') upgradable[seenKey_(r[jobs.col['Employer']], r[jobs.col['Title']])] = i + 2;
+  [jobs, pool].forEach(function (t) {
+    t.rows.forEach(function (r, i) {
+      if (r[t.col['Status']] === 'NEW' && String(r[t.col['ATS']]) === 'other') upgradable[seenKey_(r[t.col['Employer']], r[t.col['Title']])] = { t: t, row: i + 2 };
+    });
   });
   var pre = prefetchBoards_(companies.map(function (co) {
     return { ats: String(co.r[1]).toLowerCase().trim(), board: String(co.r[2]).trim() };
@@ -1150,7 +1165,7 @@ function findJobs() {
       matched++;
       var employer = j.employer || c[0], key = seenKey_(employer, j.title);
       if (!feed && upgradable[key] && boardApply_(ats, board, j)) {
-        setCells_(jobs, upgradable[key], { 'ATS': ats, 'Board': board, 'Apply URL': boardApply_(ats, board, j) });
+        setCells_(upgradable[key].t, upgradable[key].row, { 'ATS': ats, 'Board': board, 'Apply URL': boardApply_(ats, board, j) });
         delete upgradable[key]; upgraded++; already++; return;
       }
       if (seen[j.url] || seen[key]) { already++; return; }  // the same job is often on several boards
@@ -1160,7 +1175,7 @@ function findJobs() {
       else if (feed) where = { apply: j.apply || j.url, ats: atsOfUrl_(j.apply || j.url), board: '' };
       if (autoOnly && !autoOk_(where.ats, where.apply)) { notAuto++; return; }  // not on a site the applier can fill: not listed
       if (where.ats === 'email' || where.ats === 'email-special') seen[where.apply] = true;
-      pending.push({ score: score, employer: employer, values: jobValues_(jobs, ['J-' + hashOf_(j.url).slice(0, 10), new Date(), employer, j.title,
+      pending.push({ score: score, employer: employer, values: jobValues_(pool, ['J-' + hashOf_(j.url).slice(0, 10), new Date(), employer, j.title,
         j.location || '', open.ok, tm.match + ': ' + tm.target, where.ats, where.board, j.url, where.apply, 'NEW', String(j.text || '').slice(0, 40000)], score,
         { 'Posted': postedDate(j.posted) || '', 'Work type': 'Remote', 'Why eligible': open.why,
           'Salary range': pay ? pay.text : 'not posted', 'Source': c[0] }) });
@@ -1175,9 +1190,9 @@ function findJobs() {
     rowsOut.push(x.values);
   });
   if (rowsOut.length) {
-    var width = Math.max.apply(null, rowsOut.map(function (r) { return r.length; }).concat([jobs.head.length]));
+    var width = Math.max.apply(null, rowsOut.map(function (r) { return r.length; }).concat([pool.head.length]));
     rowsOut = rowsOut.map(function (r) { while (r.length < width) r.push(''); return r; });
-    jobs.sheet.getRange(jobs.sheet.getLastRow() + 1, 1, rowsOut.length, width).setValues(rowsOut);
+    pool.sheet.getRange(pool.sheet.getLastRow() + 1, 1, rowsOut.length, width).setValues(rowsOut);
   }
   added = rowsOut.length;
   FEED_CACHE = null;
@@ -1192,7 +1207,7 @@ function findJobs() {
   if (statuses.length) ct.sheet.getRange(2, 5, ct.rows.length, 1).setValues(ct.rows.map(function (r) { return [r[4]]; }));
   if (Date.now() - t0 < 200e3) { try { dashboard_(); } catch (e) { log_('DASHBOARD_FAILED', e.message); } }
   // the counts first (the Log cell is cut at 1,000 characters), then the details
-  log_('FIND_JOBS', 'NEW LISTED: ' + added + (capped ? ' (+' + capped + ' more from employers that already had 3: next searches)' : '') +
+  log_('FIND_JOBS', 'NEW IN THE POOL: ' + added + ' (waiting there now: ' + (pool.rows.length + added) + ')' + (capped ? ' (+' + capped + ' more from employers that already had 3: next searches)' : '') +
     (upgraded ? ' | ' + upgraded + ' listed jobs now have the employer\'s own form' : '') + ' | matches ' + matched + ' (already in Jobs ' + already +
     (autoOnly ? ', not automatically appliable ' + notAuto : '') + ') | not open to Nigeria ' + elsewhere + ' | older than ' + maxAge +
     ' h or no date ' + tooOld + ' | below ' + minFit + '% fit ' + lowFit + ' | possible scams ' + scams + ' | pay below minimum ' + lowPay +
@@ -1223,8 +1238,58 @@ function continueSearchSoon_() {
 /** Runs from the one-off trigger above: the rest of the sources. */
 function findJobsContinue() {
   try { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'findJobsContinue') ScriptApp.deleteTrigger(t); }); } catch (e) {}
-  findJobs();
+  findJobsRun_();
 }
+
+// ---------------------------------------------------------------- the job pool
+var POOL_TAB = 'Job pool';
+/** The hidden pool of matching jobs the search found, waiting to be pulled into Jobs one at a time (same columns as Jobs). */
+function poolTable_() {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(POOL_TAB);
+  if (!sh) {
+    sh = ensureSheet_(POOL_TAB, JOB_COLS);
+    try { sh.hideSheet(); } catch (e) { /* tidiness only */ }
+  }
+  ensureColumns_(POOL_TAB, JOB_COLS);
+  return table_(POOL_TAB);
+}
+
+/** Drops pool jobs that are now older than the maximum job age (rewritten in one go). */
+function prunePool_(hours) {
+  var pool = poolTable_();
+  if (!pool.rows.length) return 0;
+  var keep = pool.rows.filter(function (r) { return r[pool.col['Status']] === 'NEW' && postedWithin(r[pool.col['Posted']], hours); });
+  var gone = pool.rows.length - keep.length;
+  if (gone) {
+    pool.sheet.getRange(2, 1, pool.rows.length, pool.head.length).clearContent();
+    if (keep.length) pool.sheet.getRange(2, 1, keep.length, pool.head.length).setValues(keep);
+  }
+  return gone;
+}
+
+/**
+ * The best job in the pool: sites the applier fills by itself first (up to today's automatic limit), then the ones you
+ * submit yourself (up to today's apply-yourself number), best fit first. It is moved into Jobs. Returns its Job ID or ''.
+ */
+function pullFromPool_(s, leverOff) {
+  var pool = poolTable_(), best = null;
+  var autoLeft = !s.auto || autoToday_() < s.limit, mineLeft = hersToday_() < s.manual;
+  pool.rows.forEach(function (r, i) {
+    var where = r[pool.col['Open to Nigeria']];
+    if (r[pool.col['Status']] !== 'NEW' || (where !== 'yes' && where !== 'review')) return;
+    var tier = tierOf_(String(r[pool.col['ATS']]), leverOff, r[pool.col['Apply URL']]);
+    if (tier === 3 ? !mineLeft : !autoLeft) return;
+    var c = { row: i + 2, r: r, tier: tier, score: Number(r[pool.col['Fit score']]) || 0 };
+    if (!best || c.tier < best.tier || (c.tier === best.tier && c.score > best.score)) best = c;
+  });
+  if (!best) return '';
+  var jobs = table_(TAB.JOBS);
+  jobs.sheet.appendRow(jobs.head.map(function (h) { return pool.col[h] === undefined ? '' : best.r[pool.col[h]]; }));
+  pool.sheet.deleteRow(best.row);
+  return String(best.r[pool.col['Job ID']]);
+}
+
+function poolSize_() { try { return poolTable_().rows.length; } catch (e) { return 0; } }
 
 /** Sources that stopped working (moved, removed, or hang for a minute): skipped from now on. */
 var RETIRED_SOURCES = ['rss:https://remote.co/remote-jobs/feed/', 'rss:https://www.myjobmag.com/feed', 'rss:https://ngcareers.com/feed',
@@ -1773,85 +1838,128 @@ function appliedRecently_(employer) {
 }
 
 /** Ranks NEW jobs open to Nigeria by fit, prepares the best ones, and (if auto-apply is on) applies to them. */
-function prepareNew() {
-  var props0 = PropertiesService.getScriptProperties();
-  if (props0.getProperty('TRIGGERS_VERSION') !== TRIGGERS_VERSION) {  // new schedules after a code update: install them
-    try { installTriggers_(); } catch (e) { log_('SCHEDULES_FAILED', e.message); }
-  }
-  try { housekeeping(); } catch (e) { log_('HOUSEKEEPING_FAILED', e.message); }
-  var s = settings_();
-  var p = profile_();
-  try { recheckListed_(45); } catch (e) { log_('RECHECK_FAILED', e.message); }  // real application forms first, out-of-scope out
-  ensureColumns_(TAB.JOBS, JOB_COLS);
-  var jobs = table_(TAB.JOBS);
-  var cands = [], leverOff = leverBlocked_();
-  var why = { tooOld: 0, lowFit: 0, sameEmployer: 0, notOpen: 0, yoursLater: 0, prepared: 0, failed: 0, stopped: '' };
+function prepareNew() { return pipeline_({ start: Date.now() }); }
+
+/**
+ * The pipeline (every 10 minutes, and right after a search): take the best job (one already waiting in Jobs, otherwise the
+ * best in the pool, pulled into Jobs), prepare its resume and cover letter, apply (or flag it for you), then the next one,
+ * for about 4 minutes. When nothing is left it searches again (if the last search was 20+ minutes ago).
+ */
+function pipeline_(o) {
+  o = o || {};
+  var start = o.start || Date.now(), budget = 255e3, props0 = PropertiesService.getScriptProperties();
+  var lock = null;
+  try { lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) { log_('PIPELINE', 'another run is already working: this one stops'); return 'busy'; } } catch (e) { lock = null; }
+  try {
+    if (!o.afterSearch) {
+      if (props0.getProperty('TRIGGERS_VERSION') !== TRIGGERS_VERSION) {  // new schedules after a code update: install them
+        try { installTriggers_(); } catch (e) { log_('SCHEDULES_FAILED', e.message); }
+      }
+      try { housekeeping(); } catch (e) { log_('HOUSEKEEPING_FAILED', e.message); }
+      try { recheckListed_(30); } catch (e) { log_('RECHECK_FAILED', e.message); }  // real application forms first, out-of-scope out
+    }
+    var s = settings_(), p = profile_(), leverOff = leverBlocked_();
+    ensureColumns_(TAB.JOBS, JOB_COLS);
+    var why = { tooOld: 0, lowFit: 0, sameEmployer: 0, notOpen: 0, yoursLater: 0, prepared: 0, failed: 0, pulled: 0, stopped: '', worked: [] };
+    var done = {}, checks = 0, searched = !!o.afterSearch;
+    while (Date.now() - start < budget) {
+      if (s.auto && autoToday_() >= s.limit && hersToday_() >= s.manual) { why.stopped = 'today\'s ' + s.limit + ' automatic and ' + s.manual + ' apply-yourself jobs are done'; break; }
+      if (preparedToday_() >= s.limit + s.manual + 4) { why.stopped = 'prepared ' + (s.limit + s.manual + 4) + ' today (protects the free Gemini quota)'; break; }
+      var c = nextInJobs_(s, p, leverOff, done, why);
+      if (!c) {
+        var id = pullFromPool_(s, leverOff);
+        if (id) { why.pulled++; continue; }  // now in Jobs: taken on the next turn of the loop
+        // nothing left anywhere: search again now, if the last search was 20+ minutes ago and there is time
+        if (!searched && Date.now() - start < 90e3 && Date.now() - Number(props0.getProperty('LAST_FIND_START') || 0) > 20 * 60e3) {
+          searched = true;
+          try { findJobsRun_(); } catch (e) { log_('FIND_JOBS', 'search failed: ' + e.message); }
+          continue;
+        }
+        break;
+      }
+      done[c.id] = true;
+      if (c.where === 'review') {  // location rules unclear: Gemini reads the posting first (cheap "lite" model)
+        if (checks >= 12) continue;
+        checks++;
+        var verdict;
+        try { verdict = checkNigeria_(c.job); } catch (e) { why.stopped = 'free Gemini allowance used up for today'; break; }
+        if (verdict.ok === 'review') continue;
+        var jt = table_(TAB.JOBS);
+        setCells_(jt, findRow_(jt, 'Job ID', c.id), verdict.ok === 'yes' ? { 'Open to Nigeria': 'yes', 'Why eligible': verdict.why } :
+          { 'Open to Nigeria': 'no', 'Why eligible': verdict.why, 'Status': 'SKIPPED — ' + verdict.why.slice(0, 200) });
+        if (verdict.ok !== 'yes') { why.notOpen++; continue; }
+      }
+      var out = prepareJob_(c.id);
+      if (/GEMINI_DAILY_LIMIT/.test(out)) { why.stopped = 'free Gemini allowance used up for today (resets at 8 or 9 am Lagos time)'; break; }
+      preparedToday_(1);
+      if (c.tier === 3) hersToday_(1);
+      if (/^Prepared/.test(out)) {
+        why.prepared++;
+        var appId = 'A-' + String(c.id).slice(2);
+        if (s.auto) autoApprove_(appId, c.score, s);
+        why.worked.push(c.job.employer + ' — ' + c.job.title + ': ' + appStatus_(appId));
+      } else { why.failed++; why.worked.push(c.job.employer + ' — ' + c.job.title + ': not prepared (' + String(out).slice(0, 80) + ')'); }
+    }
+    autoSweep_();
+    var summary = 'worked on ' + (why.prepared + why.failed) + ' job(s): prepared ' + why.prepared + (why.failed ? ', failed ' + why.failed + ' (see PREPARE_FAILED)' : '') +
+      '; taken from the pool: ' + why.pulled + '; still in the pool: ' + poolSize_() +
+      '; today: ' + autoToday_() + ' of ' + s.limit + ' automatic, ' + hersToday_() + ' of ' + s.manual + ' for you' +
+      (why.tooOld + why.lowFit + why.notOpen + why.sameEmployer ? '; skipped: ' + why.tooOld + ' too old, ' + why.lowFit + ' below ' + s.minFit +
+        '% fit, ' + why.notOpen + ' not open to Nigeria (Gemini check), ' + why.sameEmployer + ' employer applied to in the last 30 days' : '') +
+      (why.stopped ? '; stopped: ' + why.stopped : '') + (why.worked.length ? ' || ' + why.worked.join(' | ') : '');
+    removeOutOfScope_();
+    log_('PIPELINE', summary);
+    return summary;
+  } finally { if (lock) try { lock.releaseLock(); } catch (e) {} }
+}
+
+/** An application's status, for the pipeline's log line. */
+function appStatus_(appId) {
+  try { var a = table_(TAB.APPS), row = findRow_(a, 'App ID', appId); return row > 0 ? String(a.rows[row - 2][a.col['Status']]) : 'prepared'; } catch (e) { return 'prepared'; }
+}
+
+/**
+ * The next job already waiting in Jobs (added by link, left from an earlier run, or just pulled from the pool): sites the
+ * applier fills by itself first, then best fit. Jobs that no longer qualify are marked SKIPPED on the way. Returns a
+ * candidate or null.
+ */
+function nextInJobs_(s, p, leverOff, done, why) {
+  var jobs = table_(TAB.JOBS), cands = [];
   jobs.rows.forEach(function (r, i) {
-    var where = r[jobs.col['Open to Nigeria']];
-    if (r[jobs.col['Status']] !== 'NEW' || (where !== 'yes' && where !== 'review')) return;
+    var where = r[jobs.col['Open to Nigeria']], id = r[jobs.col['Job ID']];
+    if (done[id] || r[jobs.col['Status']] !== 'NEW' || (where !== 'yes' && where !== 'review')) return;
     if (!postedWithin(r[jobs.col['Posted']], s.maxAge)) {  // went past the age limit while waiting: not applied to
       jobs.sheet.getRange(i + 2, jobs.col['Status'] + 1).setValue('SKIPPED — posted more than ' + s.maxAge + ' hours ago');
       why.tooOld++;
       return;
     }
-    var score = fitScore({ title: r[jobs.col['Title']], text: r[jobs.col['Description']], remote: where }, p.titles, p.cv_text);
-    if (r[jobs.col['Fit score']] !== score) jobs.sheet.getRange(i + 2, jobs.col['Fit score'] + 1).setValue(score);
-    cands.push({ id: r[jobs.col['Job ID']], employer: r[jobs.col['Employer']], score: score, row: i + 2, where: where,
+    var score = Number(r[jobs.col['Fit score']]);
+    if (!score) {
+      score = fitScore({ title: r[jobs.col['Title']], text: r[jobs.col['Description']], remote: where }, p.titles, p.cv_text);
+      jobs.sheet.getRange(i + 2, jobs.col['Fit score'] + 1).setValue(score);
+    }
+    cands.push({ id: id, employer: r[jobs.col['Employer']], score: score, row: i + 2, where: where,
       tier: tierOf_(String(r[jobs.col['ATS']]), leverOff, r[jobs.col['Apply URL']]), job: { employer: r[jobs.col['Employer']], title: r[jobs.col['Title']],
         location: r[jobs.col['Location']], text: r[jobs.col['Description']] } });
   });
-  // All are at the minimum fit or above. Sites that usually go through by themselves come first, then the best fit.
   cands.sort(function (a, b) { return a.tier - b.tier || b.score - a.score; });
-  var perRun = Number(PropertiesService.getScriptProperties().getProperty('MAX_PER_RUN') || 2), n = 0, checks = 0;  // every 15 minutes
-  for (var i = 0; i < cands.length && n < perRun; i++) {
+  for (var i = 0; i < cands.length; i++) {
     var c = cands[i];
-    if (s.auto && autoToday_() >= s.limit) { why.stopped = 'daily limit of ' + s.limit + ' applications reached'; break; }
-    if (preparedToday_() >= s.limit + s.manual + 4) { why.stopped = 'prepared ' + (s.limit + s.manual + 4) + ' today (protects the free Gemini quota)'; break; }
     if (c.score < s.minFit) {
-      why.lowFit++;
-      setCells_(jobs = table_(TAB.JOBS), findRow_(jobs, 'Job ID', c.id), { 'Status': 'SKIPPED — fit ' + c.score + '% is below ' + s.minFit + '%' });
+      why.lowFit++; done[c.id] = true;
+      setCells_(jobs, c.row, { 'Status': 'SKIPPED — fit ' + c.score + '% is below ' + s.minFit + '%' });
       continue;
     }
-    c.done = true;
-    // Jobs you submit yourself (employer career sites, Workday...) come after the ones the applier can send in each run, up
-    // to the daily apply-yourself target (default 4); the best-fit ones first.
-    if (c.tier === 3 && hersToday_() >= s.manual) {
-      why.yoursLater++;
-      continue;
-    }
+    if (c.tier === 3 && hersToday_() >= s.manual) { why.yoursLater++; continue; }  // yours: up to today's number
+    if (c.tier !== 3 && s.auto && autoToday_() >= s.limit) continue;  // today's automatic applications are done
     if (appliedRecently_(c.employer)) {
-      why.sameEmployer++;
-      setCells_(jobs = table_(TAB.JOBS), findRow_(jobs, 'Job ID', c.id), { 'Status': 'SKIPPED — applied to this employer in the last 30 days' });
+      why.sameEmployer++; done[c.id] = true;
+      setCells_(jobs, c.row, { 'Status': 'SKIPPED — applied to this employer in the last 30 days' });
       continue;
     }
-    if (c.where === 'review') {  // location rules unclear: Gemini reads the posting first (cheap "lite" model)
-      if (checks >= 12) continue;
-      checks++;
-      var verdict;
-      try { verdict = checkNigeria_(c.job); } catch (e) { why.stopped = 'free Gemini allowance used up for today'; break; }
-      if (verdict.ok === 'review') continue;
-      jobs = table_(TAB.JOBS);
-      setCells_(jobs, findRow_(jobs, 'Job ID', c.id), verdict.ok === 'yes' ? { 'Open to Nigeria': 'yes', 'Why eligible': verdict.why } :
-        { 'Open to Nigeria': 'no', 'Why eligible': verdict.why, 'Status': 'SKIPPED — ' + verdict.why.slice(0, 200) });
-      if (verdict.ok !== 'yes') { why.notOpen++; continue; }
-    }
-    var out = prepareJob_(c.id);
-    if (/GEMINI_DAILY_LIMIT/.test(out)) { why.stopped = 'free Gemini allowance used up for today (resets at 8 or 9 am Lagos time)'; break; }
-    if (/^Prepared/.test(out)) why.prepared++; else why.failed++;
-    preparedToday_(1);
-    if (c.tier === 3) hersToday_(1);
-    n++;
-    if (s.auto && /^Prepared/.test(out)) autoApprove_('A-' + String(c.id).slice(2), c.score, s);
+    return c;
   }
-  autoSweep_();
-  var summary = 'jobs waiting: ' + cands.length + '; prepared: ' + why.prepared + (why.failed ? '; failed: ' + why.failed + ' (see PREPARE_FAILED)' : '') +
-    '; skipped: ' + why.tooOld + ' posted more than ' + s.maxAge + ' h ago, ' + why.lowFit + ' below ' + s.minFit + '% fit, ' +
-    why.notOpen + ' not open to Nigeria (Gemini check), ' + why.sameEmployer + ' employer applied to in the last 30 days' +
-    (why.yoursLater ? '; ' + why.yoursLater + ' manual-apply job(s) left for later' : '') + (why.stopped ? '; stopped: ' + why.stopped : '') +
-    (cands.length > 3 && !why.stopped ? '; at most 3 are prepared per run, the rest follow every hour' : '');
-  removeOutOfScope_();
-  log_('PREPARE', summary);
-  return summary;
+  return null;
 }
 
 /** Menu: prepare now and say what happened. */
@@ -1964,7 +2072,7 @@ function startOver() {
   ensureColumns_(TAB.JOBS, JOB_COLS);
   ensureColumns_(TAB.APPS, APP_COLS);
   log_('START_OVER', sent.length + ' earlier application(s) remembered so they are not repeated');
-  var added = findJobs();
+  var added = findJobsRun_();
   ui.alert('Cleared. Found ' + added + ' matching job(s).\n\nNext: Job Board → "Prepare today\'s best matches now" ' +
     '(or wait: it runs by itself every 2 hours).');
 }
@@ -2116,7 +2224,7 @@ function systemCheck() {
   out.push('Code version ' + CODE_VERSION + '; web app ' + (props.getProperty('WEBAPP_VERSION') || 'not contacted yet'));
   if (props.getProperty('WEBAPP_VERSION') && props.getProperty('WEBAPP_VERSION') !== CODE_VERSION)
     fix.push('The web app runs an older version: Deploy → Manage deployments → Edit → New version → Deploy.');
-  out.push('Schedules: ' + (props.getProperty('TRIGGERS_VERSION') === TRIGGERS_VERSION ? 'current (search every 4 h, prepare every 15 min)' :
+  out.push('Schedules: ' + (props.getProperty('TRIGGERS_VERSION') === TRIGGERS_VERSION ? 'current (search every 4 h, pipeline every 10 min)' :
     'older: they update at the next preparing run'));
   out.push('Targets: ' + s.limit + ' a day sent automatically + ' + s.manual + ' prepared for you; jobs up to ' + s.maxAge +
     ' h old; minimum fit ' + s.minFit + '%; auto-only ' + (s.autoOnly ? 'ON' : 'OFF'));

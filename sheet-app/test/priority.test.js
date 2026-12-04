@@ -11,16 +11,17 @@ const jobs = sheet([JOB, job('J-1', 'workday', 'w90'), job('J-2', 'greenhouse', 
 const APP = ['App ID', 'Job ID', 'Employer', 'Title', 'Job URL', 'Resume PDF', 'Cover letter PDF', 'Resume (Word)', 'Keyword report',
   'Fact check', 'Check details', 'Package hash', 'Decision', 'Decision time', 'Status', 'Result', 'Response', 'Updated', 'Evidence', 'History'];
 const apps = sheet([APP]);
+const pool = sheet([JOB]);
 const profile = sheet([['Field', 'Value'], ['cv_text', 'cv'], ['target_titles', 'x']]);
 const log = sheet([['Time', 'Event', 'Details']]);
-const store = { AUTO_ONLY: 'off', MAX_PER_RUN: '3', MIN_FIT: '60' };
+const store = { AUTO_ONLY: 'off', MAX_PER_RUN: '3', MIN_FIT: '60', LAST_FIND_START: String(Date.now()) };  // searched just now: the pipeline does not search again
 const removedRows = [['Job URL', 'Key', 'Employer', 'Title', 'Removed on', 'Reason']];
 const removed = { rows: removedRows, getLastRow: () => removedRows.length, getLastColumn: () => 6, isSheetHidden: () => true, hideSheet() {},
   getDataRange: () => ({ getValues: () => removedRows.map(x => x.slice()) }),
   getRange: (r, c, nr, nc) => ({ setValues: (v) => { v.forEach((x, k) => { removedRows[r - 1 + k] = x; }); },
     getValues: () => removedRows.slice(r - 1, r - 1 + (nr || 1)).map(x => x.slice(c - 1, c - 1 + (nc || 6))), setFontWeight() {} }) };
 const env = {
-  SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => ({ Jobs: jobs, Applications: apps, Profile: profile, Log: log, 'Removed jobs': removed })[n] }) },
+  SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => ({ Jobs: jobs, 'Job pool': pool, Applications: apps, Profile: profile, Log: log, 'Removed jobs': removed })[n] }) },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => store[k] || null, setProperty: (k, v) => { store[k] = v; } }) },
   Utilities: { formatDate: () => '2026-10-27' }, Session: { getScriptTimeZone: () => 'UTC' },
   UrlFetchApp: {}, DriveApp: {}, MailApp: {}, LockService: {}, ContentService: {}
@@ -34,9 +35,8 @@ const api = new Function(...Object.keys(env), src + `
   return { prepareNew };`.replace('__prepared', 'globalThis.__prepared'))(...Object.values(env));
 globalThis.__prepared = prepared;
 api.prepareNew();
-assert.deepEqual(prepared, ['J-2', 'J-4', 'J-3'], 'auto sites first (Greenhouse, Ashby by fit), then Lever; account sites wait');
-api.prepareNew();
-assert.deepEqual(prepared.slice(3), ['J-1', 'J-5'], 'once no automatic job is waiting, the ones you submit yourself are prepared, best fit first');
+assert.deepEqual(prepared, ['J-2', 'J-4', 'J-3', 'J-1', 'J-5'],
+  'one after another in the same run: auto sites first (Greenhouse, Ashby by fit), then Lever, then the ones you submit yourself, best fit first');
 assert(!jobs.rows.some(r => r[0] === 'J-6'), 'the job below the minimum fit is removed from Jobs');
 assert.match(String(removedRows[1][5]), /^SKIPPED — fit 50%/, 'and recorded with the reason in the hidden Removed jobs tab');
 // only jobs you submit yourself waiting (the case that prepared nothing before): they are prepared
@@ -45,4 +45,14 @@ jobs.rows.splice(0, jobs.rows.length, ...only.rows);
 prepared.length = 0;
 api.prepareNew();
 assert.deepEqual(prepared, ['M-1', 'M-2'], 'manual-apply jobs are prepared when nothing else is waiting');
+// the pool: the search's matches wait there; the pipeline takes the best one into Jobs, prepares it, then the next
+jobs.rows.splice(1);
+const fit = (id, ats, title, score) => { const r = job(id, ats, title); r[13] = score; return r; };
+pool.rows.push(fit('P-1', 'other', 'o95', 95), fit('P-2', 'greenhouse', 'g60', 60), fit('P-3', 'ashby', 'a75', 75));
+prepared.length = 0;
+api.prepareNew();
+assert.deepEqual(prepared, ['P-3', 'P-2'], 'pulled one at a time: forms the applier fills first, best fit first');
+assert.deepEqual(pool.rows.slice(1).map(r => r[0]), ['P-1'], 'today\'s 4 apply-yourself jobs are done: P-1 waits in the pool for tomorrow');
+assert.deepEqual(jobs.rows.slice(1).map(r => r[0]), ['P-3', 'P-2'], 'each pulled job is in Jobs');
+assert(log.rows.some(r => r[1] === 'PIPELINE' && /taken from the pool: 2/.test(r[2])), JSON.stringify(log.rows.filter(r => r[1] === 'PIPELINE')));
 console.log('priority tests passed');

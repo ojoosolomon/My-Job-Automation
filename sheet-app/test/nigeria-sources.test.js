@@ -57,7 +57,7 @@ const fetch = (url) => {
   return { getResponseCode: () => body === undefined ? 404 : 200, getHeaders: () => ({}), getContentText: () => body || '' };
 };
 const env = {
-  SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => ({ Jobs: jobs, Companies: companies, Profile: profile, Log: log,
+  SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => ({ Jobs: jobs, 'Job pool': jobs, Companies: companies, Profile: profile, Log: log,
     Applications: apps, 'Removed jobs': removed, 'Undated jobs': undatedSheet })[n] }) },
   PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => store[k] || null, setProperty: (k, v) => { store[k] = v; } }) },
   UrlFetchApp: { fetch, fetchAll: (reqs) => reqs.map(r => fetch(r.url)) }, XmlService: { parse: xml },
@@ -66,7 +66,7 @@ const env = {
 };
 // only the two test sources: the built-in ones are not part of this test
 const api = new Function(...Object.keys(env), src.replace(/var STARTER_COMPANIES = \[[\s\S]*?\n\];/, 'var STARTER_COMPANIES = [];') +
-  '\nreturn { findJobs };')(...Object.values(env));
+  '\nreturn { findJobs: findJobsRun_ };')(...Object.values(env));
 api.findJobs();
 const col = (n) => JOB.indexOf(n);
 const got = jobs.rows.slice(1).map(r => ({ t: r[col('Title')], e: r[col('Employer')], ats: r[col('ATS')], apply: r[col('Apply URL')], open: r[col('Open to Nigeria')] }));
